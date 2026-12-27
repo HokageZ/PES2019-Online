@@ -288,7 +288,7 @@ class Window:
     # --- moving around --------------------------------------------------
 
     def move(self, dx, dy):
-        """To the nearest item in that direction."""
+        """To the nearest item in that direction, first of all in the same row or column."""
         if not self.items or self.busy:
             return
         x, y, w, h = self.items[self.at].box
@@ -297,8 +297,9 @@ class Window:
             a, b, c, d = item.box
             ahead, aside = ((a + c / 2) - (x + w / 2), (b + d / 2) - (y + h / 2))[::1 if dx else -1]
             ahead *= dx or dy
-            if i != self.at and ahead > 4 and (best is None or ahead + 2.5 * abs(aside) < best):
-                best, found = ahead + 2.5 * abs(aside), i
+            beside = (y >= b + d or b >= y + h) if dx else (x >= a + c or a >= x + w)
+            if i != self.at and ahead > 4 and (best is None or (beside, ahead + 2.5 * abs(aside)) < best):
+                best, found = (beside, ahead + 2.5 * abs(aside)), i
         if found is not None:
             self.choose(found)
         elif self.page == "friends" and dy and not self.layers:

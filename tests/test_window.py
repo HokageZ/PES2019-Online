@@ -177,6 +177,18 @@ class Pages(Driven):
             self.assertTrue(self.shown("THE MOD IS REMOVED"))
             w.close()
 
+    def test_arrow_keys_stay_in_the_row(self):
+        w = self.ready()
+        w.show("options")
+        w.choose(3)
+        w.press()                                             # a tick box above two buttons
+        path = []
+        for step in (1, 0), (-1, 0), (0, -1), (0, 1):
+            w.move(*step)
+            path.append(w.at)
+        self.assertEqual(path[:3], [2, 1, 0])
+        self.assertIn(path[3], (1, 2))
+
     def test_offers_an_update(self):
         self.install()
         self.write(self.program, b"MZ a newer one")
