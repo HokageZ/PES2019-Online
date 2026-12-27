@@ -1,0 +1,9 @@
+__pycache__/
+/build/
+/dist/
+/addon/build/
+*.log
+*.jsonl
+friends.json*
+stock.json
+EDIT00000000*

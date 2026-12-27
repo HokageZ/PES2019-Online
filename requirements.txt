@@ -1,0 +1,7 @@
+cryptography>=43
+iroh==2.0.0
+
+# only to build the setup program (the add-on also needs the Visual Studio C++ build tools)
+pyinstaller>=6
+pillow>=10
+pefile>=2024.8
