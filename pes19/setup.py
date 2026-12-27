@@ -7,6 +7,7 @@ removes just those, leaves the game exactly as it was.
 import contextlib
 import functools
 import glob
+import json
 import logging
 import os
 import shutil
@@ -25,9 +26,10 @@ FOLDER, PROGRAM, ADDON = "pes19-online", "PES19-Online.exe", "winhttp.dll"
 AT_WORK = "PES19-Online-setup"     # this name exists while files are put in place or removed: helpers make room
 OFFLINE = "offline"                # in the data folder: while this file exists, the game starts without the online part
 UPDATES = "update"                 # in the data folder: a version that waits for the game to close
+LINE = "line.json"                 # in the data folder: how good the line was in the last online match
 OURS = b"PES19-Online-%lu"         # only our add-on has this inside
 GAME_VERSION = 0x5BAD5408          # 1.02.00, see addon/menu.h
-OUR_DATA = ("friends.json", "friends.json.new", "helper.log", "helper.log.1", "addon.log", "edits.log", "update.log", OFFLINE,
+OUR_DATA = ("friends.json", "friends.json.new", "helper.log", "helper.log.1", "addon.log", "edits.log", "update.log", OFFLINE, LINE, LINE + ".new",
             "launcher.log", "launcher.url", "settings.json", "stock.json")       # the last four: from the first test version
 
 
@@ -195,6 +197,17 @@ def friends_of(game):
 def offline(game):
     """Does the game start without the online part? The add-on looks for the same file (addon.cpp)."""
     return os.path.exists(os.path.join(os.path.dirname(game), FOLDER, "data", OFFLINE))
+
+
+def last_line(game):
+    """What the helper wrote about the last online match (steady.Quality), or None."""
+    try:
+        with open(os.path.join(os.path.dirname(game), FOLDER, "data", LINE), encoding="utf-8") as f:
+            told = json.load(f)
+        return {"direct": told["direct"] is True, "delay": int(told["delay"]), "lost": float(told["lost"]),
+                "left": 100 * int(told["missing"]) / max(1, int(told["packets"]) + int(told["missing"]))}
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
 
 
 def play_offline(game, yes):

@@ -7,13 +7,16 @@ data on when a direct connection is impossible; they cannot read it.
 import asyncio
 import base64
 import logging
+import re
 
 from . import mpack
+from .steady import MARK, Quality, Steady, sentence
 
 log = logging.getLogger("pes19")
 ALPN = b"pes19-friends/1"
 MAX_MESSAGE = 1 << 18
 MAX_QUEUE = 500                   # messages waiting for a friend who is not reading
+REPORT = 60                       # seconds of a match between two lines in the log
 
 
 def reason(error):
@@ -30,8 +33,12 @@ class Channel:
         self._queue = asyncio.Queue(MAX_QUEUE)
         self.closed = False
         self.on_packet = lambda packet: None
+        self.on_report = lambda told: None
+        self._room = connection.datagram_send_buffer_space()
+        self.steady = Steady(self._datagram, lambda packet: self.on_packet(packet), asyncio.get_running_loop().call_later, self._clear)
         self._writer = asyncio.create_task(self._write())
         self._reader = asyncio.create_task(self._packets())
+        self._watcher = asyncio.create_task(self._watch())
 
     def send(self, message):
         if self.closed:
@@ -44,20 +51,65 @@ class Channel:
 
     def send_packet(self, packet):
         """A small packet that may get lost, as fast as possible: match data."""
+        if self.closed:
+            return
         try:
-            if len(packet) <= (self._connection.max_datagram_size() or 0):
-                self._connection.send_datagram(packet)
-            else:
+            if len(packet) + 3 > (self._connection.max_datagram_size() or 0):
                 self.send({"msgid": "PACKET", "data": base64.b64encode(packet).decode()})        # too long for one: with the messages then
+            elif self.steady.on:
+                self.steady.send(packet)
+            else:
+                self._datagram(packet)
         except Exception as error:
             log.debug("packet: %s", error)
+
+    def _datagram(self, data):
+        try:
+            self._connection.send_datagram(data)
+        except Exception as error:                                    # also a copy that comes after the end of the line
+            log.debug("packet: %s", error)
+
+    def _clear(self):
+        """Is nothing waiting to be sent? Then there is room for a copy."""
+        return not self.closed and self._connection.datagram_send_buffer_space() >= self._room
 
     async def _packets(self):
         try:
             while True:
-                self.on_packet(await self._connection.read_datagram())
+                data = await self._connection.read_datagram()
+                if data and data[0] & MARK:
+                    self.steady.received(data)
+                else:
+                    self.on_packet(data)
         except Exception as error:                                    # the line closed
             log.debug("packets: %s", error)
+
+    async def _watch(self):
+        """Does the line go straight to the friend, and how good is it during a match? Never logs an address."""
+        quality, before = Quality(self.steady), 0
+        try:
+            while not self.closed:
+                path = next((p for p in self._connection.paths() if p.is_selected), None)
+                if path:
+                    self.steady.direct = path.is_ip
+                    if self.steady.came > before + 10:
+                        relay = re.search(r"//([\w-]+)", path.remote_addr) if path.is_relay else None
+                        quality.second(path.rtt_ms, relay[1] if relay else "" if path.is_ip else "a relay")
+                before = self.steady.came
+                if len(quality.now.delays) >= REPORT:
+                    self._report(quality)
+                    before = 0
+                await asyncio.sleep(1)
+        except Exception as error:
+            log.debug("line: %s", error)
+        finally:
+            if len(quality.now.delays) >= 10:
+                self._report(quality)
+
+    def _report(self, quality):
+        now, whole = quality.report()
+        log.info("line to the friend: %s", sentence(now))
+        self.on_report(whole)
 
     async def _write(self):
         try:

@@ -434,7 +434,7 @@ class Player:
 class Relay:
     """One team room's."""
 
-    def __init__(self, clock=time.monotonic, later=None):
+    def __init__(self, clock=time.perf_counter, later=None):
         self.clock = clock
         self.later = later or (lambda wait, call: asyncio.get_running_loop().call_later(wait, call))
         self.players = {}                 # number -> Player

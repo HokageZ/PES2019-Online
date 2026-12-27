@@ -11,6 +11,7 @@ from pes19.friends import Friends, make_code, player_id, read_code
 from pes19.server import (CODE_NAME, CODE_ROW, FIRST_NAME, FRIEND_ROWS, HOST, HOST_NAME, HOST_ROW, HOST_TEAM, JOIN, JOIN_TEAM, RESTART_NAME, SHARE_NAME, SHARE_ROW,
                           RESTART_ROW, WHY_NAME, WHY_ROW, Server, lobby_name)
 from pes19.presence import State
+from pes19.steady import Steady
 from pes19.stock import StockRule
 from pes19.tunnel import HEAD, ME, NOWHERE, pack_address, port_of
 
@@ -25,7 +26,7 @@ class Channel:
     def __init__(self, peer):
         self.peer, self.inbox, self.other, self.closed = peer, asyncio.Queue(), None, False
         self.on_packet = lambda packet: None
-        self.sent = []
+        self.sent, self.steady = [], Steady(None, None, None)
 
     def send(self, message):
         if not self.closed:
@@ -458,6 +459,27 @@ class HostAndJoin(ServerCase):
         self.server.about, about = lambda: {k: v for k, v in about().items() if k != "rules"}, self.server.about     # 0.2.0
         host, guest = await self.together()
         self.assertEqual(await self.names(guest), ["host - NEEDS UPDATE", CODE_NAME])
+
+    async def test_packets_are_sent_twice_when_both_can(self):
+        host, guest = await self.together()
+        here = self.guest.node.calls[-1][0]
+        self.assertTrue(here.steady.on and here.other.steady.on)
+        told = []
+        self.server.on_line = self.guest.on_line = told.append
+        here.on_report({"delay": 1})
+        here.other.on_report({"delay": 2})
+        self.assertEqual(told, [{"delay": 1}, {"delay": 2}])
+        channel, other = Channel(b"g" * 32), Channel(b"h" * 32)          # 0.5.0 does not know it
+        channel.other, other.other = other, channel
+        self.server.friends.remember(other.peer, "Old")
+        self.server.friends.remember(channel.peer, "Old")
+        self.addAsyncCleanup(settle)
+        task = asyncio.create_task(self.server.welcome(other))
+        channel.send({"msgid": "HELLO", "rules": RULES, "team": False, "name": "Old", "secret": "", "player_hash": STOCK["player_sum"]})
+        self.assertEqual((await channel.receive())["result"], "NOERR")
+        self.assertFalse(other.steady.on)
+        channel.close()
+        await task
 
     async def test_who_is_listed_first(self):
         me = self.server.presence

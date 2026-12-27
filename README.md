@@ -32,6 +32,7 @@ The game's own **Online** page becomes three cards. Nothing else to open, nothin
 | 👥 **Friends list** | Behind **Host** and **Join** you see who is online, hosting or playing |
 | ⚽ **1 v 1 and team matches** | Team rooms let several friends play in the same match |
 | ⏩ **Fast matches** | Every online match runs at Game Speed +2, the fastest the game has, for everyone |
+| 📶 **Steady line** | Every packet of a match is sent twice, so a lost one does not stop the match. The setup program shows how good your line was |
 | 🔒 **Fair players** | Every match uses the normal players. Your own edits are put away safely and come back |
 | 🔄 **Updates itself** | A new version is installed by itself after you close the game |
 | ✈️ **Offline mode** | One switch in the setup program: the game starts without connecting, for when you play alone |
@@ -177,8 +178,9 @@ This is a young project. Here is what has really been tried:
 | ✅ | Install, update, uninstall | Afterwards the game folder was identical to before |
 | 🟡 | Team match | In the real game, two copies on one PC, up to the 80th minute and always the same picture. More players only in a simulation |
 | 🟡 | Team match with friends far away | Full speed in a simulation with up to 290 ms there and back and 3% of the packets lost. Not in the real game yet |
-| 🟡 | Updates by itself | With the finished program and a pretend newer version, in a folder that only looks like the game's |
+| 🟡 | Updates by itself | The public 0.4.1 updated itself to 0.5.0 from GitHub, in a folder that only looks like the game's |
 | 🟡 | Online matches at Game Speed +2 | 0.3.0 to 0.4.1 changed only the start of a match, so it still ran at 0. Fixed in 0.5.0 and checked with the game's own speed code, outside of a match |
+| 🟡 | Lost packets repaired (new in 0.6.0) | With two copies of the helper on one PC and 3% thrown away on purpose. How much it helps a match is only simulated |
 | ⬜ | Offline mode (new in 0.5.0) | Automatic tests only, not in the real game yet |
 | ⬜ | Rematch in a team room, a player leaving in the middle | Not tried yet |
 | ⬜ | Watching a match | Not tried yet |

@@ -1,8 +1,10 @@
 """The helper beside the game: serving it, and the edited players around a restart."""
 import asyncio
+import json
 import os
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -65,6 +67,62 @@ class Command(unittest.TestCase):
             with mock.patch("sys.argv", ["x", "--helper", *given]), mock.patch.object(helper, "main", return_value=5) as called:
                 self.assertEqual(program.main(), 5)
             self.assertEqual(called.call_args.args[1:], wanted)
+
+
+class DuringAMatch(unittest.IsolatedAsyncioTestCase):
+    async def test_nothing_else_uses_the_line(self):
+        class Wifi:
+            def __init__(self):
+                self.done = []
+
+            def calm(self):
+                self.done.append("calm")
+                if len(self.done) > 2:
+                    raise OSError("no Wi-Fi in this Windows")
+                return 1
+
+            def usual(self):
+                self.done.append("usual")
+
+        state, updater, wifi = ["ONLINE"], mock.Mock(), Wifi()
+        server = mock.Mock(about=lambda: {"state": state[0]})
+        real = asyncio.sleep
+        with mock.patch.object(helper.asyncio, "sleep", lambda seconds: real(0.001)):
+            task = asyncio.create_task(helper.care_for(server, updater, wifi))
+            for now, paused in (("ONLINE", False), ("PLAYING", True), ("HOSTING", False), ("PLAYING", True), ("ONLINE", False)):
+                state[0] = now
+                await real(0.05)
+                self.assertEqual((updater.paused, task.done()), (paused, False), now)
+            task.cancel()
+        self.assertEqual(wifi.done, ["calm", "usual", "calm", "usual"])
+
+    def test_the_line_for_the_setup_program(self):
+        with tempfile.TemporaryDirectory() as folder:
+            helper.note_line(folder, {"delay": 44})
+            helper.note_line(folder, {"delay": 45})
+            with open(os.path.join(folder, "line.json"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f), {"delay": 45})
+            self.assertEqual(os.listdir(folder), ["line.json"])
+            helper.note_line(os.path.join(folder, "gone"), {})              # nothing to write into: only a line in the log
+
+    def test_the_clock_is_exact(self):
+        async def wait():
+            loop, start = asyncio.get_running_loop(), time.perf_counter()
+            done = loop.create_future()
+            loop.call_later(0.008, done.set_result, None)
+            for _ in range(5):                                 # other events do not set it off early
+                loop.call_soon(lambda: None)
+                await asyncio.sleep(0)
+            await done
+            return time.perf_counter() - start
+        self.assertGreaterEqual(asyncio.run(wait(), loop_factory=windows.Loop), 0.0079)
+
+    def test_wifi_without_an_adapter_or_with_one(self):
+        wifi = windows.Wifi()
+        self.assertGreaterEqual(wifi.calm(), 0)
+        self.assertEqual(wifi.calm(), 0)
+        wifi.usual()
+        wifi.usual()
 
 
 class HelperCase(unittest.IsolatedAsyncioTestCase):

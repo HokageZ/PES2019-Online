@@ -1,6 +1,7 @@
 """The setup window, driven with the keyboard's own functions. It is never shown."""
 import asyncio
 import gc
+import json
 import os
 import time
 import unittest
@@ -180,6 +181,30 @@ class Pages(Driven):
             w.press()
         self.assertTrue(self.shown("UPDATE THE MOD FIRST"))
         self.assertFalse(setup.offline(self.game))
+
+    def test_the_last_connection(self):
+        w = self.ready()
+        self.assertFalse(self.shown("LAST CONNECTION"))
+        path = os.path.join(os.path.dirname(self.game), setup.FOLDER, "data", setup.LINE)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        for direct, delay, lost, missing, row, box in (
+                (True, 44, 1.2, 0, "Straight to your friend:  44 ms,  1.2% lost and repaired", "cable instead of Wi-Fi"),
+                (True, 44, 9.0, 90, "Straight to your friend:  44 ms,  9% lost", "cable instead of Wi-Fi"),
+                (True, 30, 0.0, 0, "Straight to your friend:  30 ms,  0% lost", "as good as this line gets"),
+                (False, 178, 0.0, 0, "Through a relay:  178 ms,  0% lost", "Turn on UPnP")):
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"direct": direct, "delay": delay, "lost": lost, "packets": 3600, "missing": missing}, f)
+            w.home()
+            self.assertTrue(self.shown("LAST CONNECTION", row, "OFFLINE MODE"), row)
+            w.choose(4)
+            w.press()
+            self.assertTrue(self.shown("YOUR LAST CONNECTION", box, f"{delay} ms"))
+            w.back()
+        for broken in ("", "[]", "{}", '{"direct": true, "delay": "x"}'):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(broken)
+            w.home()
+            self.assertFalse(self.shown("LAST CONNECTION"))
 
     def test_nothing_is_edited_while_the_game_runs(self):
         w = self.ready()

@@ -1,4 +1,5 @@
 """The Windows side: finding, watching and starting the game, names that processes share, the clipboard."""
+import asyncio
 import contextlib
 import ctypes
 import itertools
@@ -102,6 +103,75 @@ def file_version(path):
         return ()
     _, _, high, low = (ctypes.c_uint32 * 4).from_address(info.value)
     return high >> 16, high & 0xFFFF, low >> 16
+
+
+# --- match packets on time (see steady.py) ---------------------------------
+
+class Loop(asyncio.ProactorEventLoop):
+    """Python's own clock moves in steps of 16 ms before version 3.13, so its timers go off too early or too late."""
+
+    def __init__(self):
+        super().__init__()
+        self._clock_resolution = time.get_clock_info("perf_counter").resolution
+
+    def time(self):
+        return time.perf_counter()
+
+
+class _Throttling(ctypes.Structure):
+    _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]
+
+
+def be_quick():
+    """The game uses the whole processor, and Windows slows down programs without a window. Neither may hold up a packet."""
+    me = wintypes.HANDLE(-1)
+    never = _Throttling(1, 1 | 4, 0)                           # neither a slower processor nor coarser timers
+    done = [bool(kernel32.SetPriorityClass(me, 0x80)),         # high
+            bool(kernel32.SetProcessInformation(me, 4, ctypes.byref(never), ctypes.sizeof(never))),
+            ctypes.WinDLL("winmm").timeBeginPeriod(1) == 0]
+    return all(done)
+
+
+class _Wireless(ctypes.Structure):
+    _fields_ = [("guid", ctypes.c_ubyte * 16), ("name", ctypes.c_wchar * 256), ("state", ctypes.c_uint32)]
+
+
+class Wifi:
+    """Wi-Fi that looks for other networks every now and then stops all traffic for up to a tenth of a second or more.
+    While this is on, it does not. Windows undoes it by itself when the program ends."""
+    CONNECTED, SCAN, STREAMING = 1, 2, 3
+
+    def __init__(self):
+        self._handle = None
+
+    def calm(self):
+        """How many Wi-Fi adapters were told: 0 with a cable."""
+        if self._handle:
+            return 0
+        api, handle, version, found, told = ctypes.WinDLL("wlanapi"), wintypes.HANDLE(), wintypes.DWORD(), ctypes.c_void_p(), 0
+        api.WlanCloseHandle.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+        api.WlanEnumInterfaces.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+        api.WlanSetInterface.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_int, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+        api.WlanFreeMemory.argtypes = [ctypes.c_void_p]
+        if api.WlanOpenHandle(2, None, ctypes.byref(version), ctypes.byref(handle)):
+            return 0
+        self._handle = api, handle
+        if api.WlanEnumInterfaces(handle, None, ctypes.byref(found)) or not found.value:
+            return 0
+        count = ctypes.c_uint32.from_address(found.value).value
+        for adapter in (_Wireless * count).from_address(found.value + 8):
+            if adapter.state == self.CONNECTED:
+                results = [api.WlanSetInterface(handle, ctypes.byref(adapter.guid), what, 4, ctypes.byref(wintypes.BOOL(value)), None)
+                           for what, value in ((self.STREAMING, True), (self.SCAN, False))]
+                told += 0 in results
+        api.WlanFreeMemory(found)
+        return told
+
+    def usual(self):
+        if self._handle:
+            api, handle = self._handle
+            self._handle = None
+            api.WlanCloseHandle(handle, None)
 
 
 # --- looking after the edited players (see edits.py) ----------------------

@@ -11,6 +11,7 @@ edited players offers to start again without them; they are back when it closes 
 """
 import asyncio
 import hashlib
+import json
 import logging
 import logging.handlers
 import mmap
@@ -28,7 +29,7 @@ from .presence import PLAYING
 from .stock import StockRule
 from .stun import Stun
 from .tunnel import ME
-from .setup import AT_WORK, UPDATES
+from .setup import AT_WORK, LINE, UPDATES
 from .update import Updater
 
 log = logging.getLogger("pes19")
@@ -72,6 +73,17 @@ class Game:
         struct.pack_into("<i", self._shared, 4, team)
 
 
+def note_line(folder, told):
+    """For the setup program's first page."""
+    path = os.path.join(folder, LINE)
+    try:
+        with open(path + ".new", "w", encoding="utf-8") as f:
+            json.dump(told, f)
+        os.replace(path + ".new", path)
+    except OSError as error:
+        log.info("line: %s", error)
+
+
 async def patiently(start, seconds=20):
     """The helper of a game that was closed a moment ago may still hold the ports."""
     end = time.monotonic() + seconds
@@ -85,26 +97,42 @@ async def patiently(start, seconds=20):
             await asyncio.sleep(0.5)
 
 
-async def wait_with(updater, server):
-    """Loading an update would make a match lag."""
+async def care_for(server, updater, wifi):
+    """During a match nothing else may use the line: no update, no search for other Wi-Fi networks."""
+    before = False
     while True:
-        updater.paused = server.about()["state"] == PLAYING
+        playing = server.about()["state"] == PLAYING
+        if updater:
+            updater.paused = playing
+        if playing != before:
+            before = playing
+            try:
+                if not playing:
+                    wifi.usual()
+                elif told := wifi.calm():
+                    log.info("Wi-Fi: no search for other networks during the match (%d)", told)
+            except (OSError, AttributeError) as error:         # a Windows without Wi-Fi
+                log.info("Wi-Fi: %s", error)
         await asyncio.sleep(1)
 
 
-async def serve(friends_path, ended, game=None, clean=lambda: True, restart=None, node=Node, clipboard=windows.Clipboard, updater=None):
+async def serve(friends_path, ended, game=None, clean=lambda: True, restart=None, node=Node, clipboard=windows.Clipboard, updater=None,
+                wifi=None, folder=""):
     """Until the event `ended`, which comes when the game closes."""
     friends = open_friends(friends_path)
     # The game only insists on the ports of the gate and the connection test; it is told all others.
     server = Server({"listen": HERE, "public_address": HERE, "allow_local": True, "account_port": 0, "menu_port": 0},
                     StockRule(CHALLENGE), None, friends, None, clipboard(), clean)
     server.restart, server.updater = restart, updater
+    if folder:
+        server.on_line = lambda told: note_line(folder, told)
     if game:
         server.choice, server.join_team = game.choice, game.join_team
     server.node = node(friends.key, server.welcome)
     await server.node.start()
     stun = Stun(hosts=(HERE, also(HERE)), report=ME)
-    pages = watch = waits = None
+    pages = watch = cares = None
+    wifi = wifi or windows.Wifi()
     try:
         pages = await start_pages(0)
         server.pages_port = pages.sockets[0].getsockname()[1]
@@ -112,13 +140,14 @@ async def serve(friends_path, ended, game=None, clean=lambda: True, restart=None
         await patiently(server.start)
         log.info("ready")
         watch = asyncio.create_task(server.presence.run(lambda: not server.online() or server.about()["state"] == PLAYING))
-        if updater:
-            waits = asyncio.create_task(wait_with(updater, server))
+        cares = asyncio.create_task(care_for(server, updater, wifi))
         await ended.wait()
     finally:
-        if waits:
-            waits.cancel()
-            updater.paused = False
+        if cares:
+            cares.cancel()
+            wifi.usual()
+            if updater:
+                updater.paused = False
         stun.stop()
         if watch:
             watch.cancel()
@@ -213,7 +242,10 @@ def main(program, pid, offline=False):
     log.info("helper for game %d", pid)
     try:
         friends = friends_file(folder)
-        asyncio.run(Helper(program, pid, updater=updates(program, folder, friends), offline=offline).run(friends, game=Game(pid)))
+        if not offline and not windows.be_quick():
+            log.info("Windows did not give the helper a higher priority")
+        asyncio.run(Helper(program, pid, updater=updates(program, folder, friends), offline=offline).run(friends, game=Game(pid), folder=folder),
+                    loop_factory=windows.Loop)
         return 0
     except Exception:
         log.exception("the helper stopped")

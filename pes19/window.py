@@ -570,23 +570,53 @@ class Window:
         self.page = "home"
         self.clear()
         self.frame()
-        offline = setup.offline(self.game)
+        offline, line = setup.offline(self.game), setup.last_line(self.game)
+        high = 306 if line else 344
         start = "Offline mode is on: the game starts faster, without the online part." if offline else \
             "Then open the Online page to host a match, host a team match or join a friend."
         cards = (("play", "START THE GAME", start, self.start_game),
                  ("code", "COPY MY FRIEND CODE", "Send it to your friends in any chat. It never changes.", self.copy_code),
                  ("add", "ADD A FRIEND", "Copy the code your friend sent you, then press here.", self.add_friend))
         for i, (kind, title, what, action) in enumerate(cards):
-            self.card(65 + i * 300, 142, kind, title, what, action)
-        self.switch(65, 502, 870, "OFFLINE MODE", offline, "The game starts faster, without the online part" if offline else
+            self.card(65 + i * 300, 142, kind, title, what, action, high)
+        self.switch(65, 142 + high + (12 if line else 16), 870, "OFFLINE MODE", offline, "The game starts faster, without the online part" if offline else
                     "Switch on when you want to play alone", self.switch_offline)
+        if line:
+            self.line(65, 518, 870, line)
         self.choose(0)
 
-    def card(self, x, y, kind, title, what, action):
-        w, h, edge = 270, 344, 16
+    def line(self, x, y, w, line):
+        """How the connection was in the last online match."""
+        h, good = 46, line["direct"] and line["delay"] <= 100 and line["left"] < 0.5
+        what = f"{'Straight to your friend' if line['direct'] else 'Through a relay'}:  {line['delay']} ms,  {line['lost']:g}% lost"
+        if line["direct"] and line["lost"] and line["left"] < 0.1:
+            what += " and repaired"
 
         def draw(chosen, tag):
-            self.put(x - edge, y - edge, ("card", kind, chosen),
+            self.panel(x, y, w, h, BLUE if chosen else PAPER, 12, tag=tag)
+            self.text(x + 24, y + h / 2, "LAST CONNECTION", 19, WHITE if chosen else INK, "bold", "w", tag=tag)
+            self.text(x + w - 56, y + h / 2, what, 16, WHITE if chosen else GREY, anchor="e", tag=tag)
+            color = GREEN if good else AMBER
+            self.put(x + w - 38, y + h / 2 - 8, ("dot16", color), lambda: look.box((self.px(16), self.px(16)), color, self.px(8)), tag)
+        self.add(x, y, w, h, draw, lambda: self.about_line(line))
+
+    def about_line(self, line):
+        if not line["direct"]:
+            what = (f"Your routers did not let the two PCs connect directly. The match went through a relay far away: {line['delay']} ms there and back."
+                    "\n\nTurn on UPnP in the settings of your router, or your friend in theirs. One of you is often enough.")
+        elif line["lost"] >= 1:
+            what = (f"The match went straight to your friend's PC: {line['delay']} ms there and back. {line['lost']:g}% of the packets were lost or late."
+                    "\n\nUse a cable instead of Wi-Fi on both PCs, and stop downloads and videos at home.")
+        else:
+            what = (f"The match went straight to your friend's PC: {line['delay']} ms there and back, and hardly anything was lost."
+                    "\n\nThat is as good as this line gets.")
+        self.notice("YOUR LAST CONNECTION", what)
+
+    def card(self, x, y, kind, title, what, action, h=344):
+        w, edge = 270, 16
+
+        def draw(chosen, tag):
+            self.put(x - edge, y - edge, ("card", kind, chosen, h),
                      lambda: look.shadow(look.card(kind, self.px(w), self.px(h), self.px(14), chosen), self.px(edge)), tag)
             self.text(x + w / 2, y + h * 0.5 + 40, title, 21, WHITE if chosen else INK, "narrow", "n", tag=tag)
             self.canvas.create_line(self.px(x + 16), self.px(y + h * 0.5 + 74), self.px(x + w - 16), self.px(y + h * 0.5 + 74),

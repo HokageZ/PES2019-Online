@@ -218,6 +218,28 @@ in the last quarter of a second.
 - The add-on recognises the pressed card by its title and tells the helper through shared
   memory named `PES19-Online-<process id>`; the helper says there which lobby Join should open.
 
+## Distance in a 1 v 1 match
+
+Read from the code of the game, not measured in a match. Each PC plays a frame when it has the inputs of
+both, and the newest inputs wait in a buffer (`MatchCommandP2pFullMeshSessionBufferingControl`, there are
+four versions; the settings of the fourth are made in `0xbc1f3a0`).
+
+- **Size.** Delay of the line plus four times its unevenness (`0xbc76160`), from 1 frame up to half a second.
+  It is also the time until the player's own button does something. Above 5 frames the two PCs share the rest.
+- **Too small.** When an input is missing, the match stands still. The buffer grows at once if that happens
+  within half a second again, and shrinks slowly after 10 seconds without it.
+- **Catching up.** With more inputs waiting than planned, the match runs at 1 to 3 times its speed
+  (`0xbc20930`). So after a gap it is too fast for a moment.
+
+`steady.py` therefore sends every packet of a match twice, 8 ms apart, and three times, the third after 25 ms,
+while some are still missing. A receiver that knows this says `"copies": true` in its `HELLO`. In a simulation
+with these rules, 60 ms there and back and 2% of the packets lost, the match stopped 148 times a minute with
+one copy and ran at 84% of its speed; with copies it stopped 15 times, for 29 instead of 96 ms, at full speed.
+
+Through iroh's public relay everything is sent once. That way is a TCP connection: nothing gets lost, but it
+is slow with many small packets. Measured on one home line, there and back: 175 ms with 60 packets
+a second, 355 with 120, 630 with 180.
+
 ## Speed of a match
 
 Game Speed is a number from 0 to 4, shown as -2 to +2. It is not in any message. The game turns it into
@@ -226,8 +248,8 @@ reads that from `+0x34` of the object at `0x308bf28` (`0xd0ae1b0` writes it).
 
 At the start of a match the code at RVA `0x1de0b70` takes the player's own setting, but 2 in every online
 mode. That alone does not decide it: an online match (`match::Online`, functions table at `0x278fbd8`) sets
-the speed again after every step. Function 60 (`0x1153d4b0`) sets 54. Function 59 (`0x1153e030`) sets a part
-of 54 while the other PC is behind. `0x10d140b2` sets 54 after a scene. The add-on puts 60 in all of them.
+the speed again after every step. Function 60 (`0x1153d4b0`) sets 54. Function 59 (`0x1153e030`) sets
+one to three times 54 while this PC catches up, see below. `0x10d140b2` sets 54 after a scene. The add-on puts 60 in all of them.
 
 The number 54 itself (`0x2f7e730`) must stay: more than a thousand places in the match count with it.
 

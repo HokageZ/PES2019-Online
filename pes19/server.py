@@ -216,6 +216,7 @@ class Server:
         self.pages_port = PAGES_PORT
         self.updater = None            # update.Updater, if this PC installs new versions by itself
         self.choice = lambda: 0        # HOST, JOIN...: the card pressed last on this PC, 0 if unknown
+        self.on_line = lambda told: None          # how good the line to a friend is during a match, see steady.py
         self.join_team = lambda team: None        # tells the game which kind of lobby Join has to open
         self.restart = None            # restart() starts the game again without edited players
         self.tunnel = Tunnel(self._carry)
@@ -437,6 +438,7 @@ class Server:
         if result != OK:
             channel.send({"msgid": "HELLO", "result": result, "team": self.about()["team"], "rules": self.presence.rules})
             return channel.close()
+        channel.steady.on = hello.get("copies") is True
         for old in [s for s in self._sessions if s.friend == channel.peer]:
             self._drop(old)
         self.friends.remember(channel.peer, hello.get("name"))
@@ -446,7 +448,8 @@ class Server:
                           address=address(hello), place=(HOST_ROW, self.hall.blocks[0]))
         self._sessions.add(session)
         channel.on_packet = lambda packet: self._carry(packet, session)
-        channel.send({"msgid": "HELLO", "result": OK, "name": self.friends.name, "rules": self.presence.rules})
+        channel.on_report = lambda told: self.on_line(told)
+        channel.send({"msgid": "HELLO", "result": OK, "name": self.friends.name, "rules": self.presence.rules, "copies": True})
         self.on_change()
         try:
             while (message := await channel.receive()) is not None:
@@ -543,7 +546,8 @@ class Server:
         except ConnectionError as error:
             log.info("%s", error)
             raise GameError("away") from error
-        channel.send({"msgid": "HELLO", "rules": self.presence.rules, "team": self.choice() == JOIN_TEAM, "name": self.friends.name, "secret": secret.hex(), "player_hash": session.hashes[0],
+        channel.send({"msgid": "HELLO", "rules": self.presence.rules, "copies": True, "team": self.choice() == JOIN_TEAM, "name": self.friends.name,
+                      "secret": secret.hex(), "player_hash": session.hashes[0],
                       "entry_hash": session.hashes[1], "param_check_sum": session.sums[0],
                       "entry_check_sum": session.sums[1], **private(session.address)})
         try:
@@ -559,8 +563,10 @@ class Server:
                 self.join_team(reply.get("team") is True)
             raise GameError(str(reply.get("result")) if reply else "away")
         self.friends.remember(friend, reply.get("name"))
+        channel.steady.on = reply.get("copies") is True
         session.remote = channel
         channel.on_packet = self._from_host
+        channel.on_report = lambda told: self.on_line(told)
         self._tasks.add(task := asyncio.create_task(self._from_friend(session, channel)))
         task.add_done_callback(self._tasks.discard)
 

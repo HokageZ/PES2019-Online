@@ -81,7 +81,7 @@ static bool let_people_watch() {
 
 // How fast matches run: the game has five levels, 0 to 4, shown as -2 to +2. They mean 48, 51, 54, 57 and 60
 // steps of the match a second. Offline it takes the player's own level. An online match takes 2 at its start, and
-// then puts itself back to 54 after every step, or to a part of it while the other PC is behind. We make all of
+// then puts itself back to 54 after every step, or to up to three times that while it catches up. We make all of
 // that +2. Each PC works the match out by itself, so all players need the same: if one place looks different from
 // what we know, the Online page does not change either.
 enum : DWORD { kFastest = 60 };
@@ -89,7 +89,7 @@ struct Change { DWORD at; BYTE before[5], after[5]; };
 static const Change kSpeed[] = {
     {0x1de0bb0, {0xb9, 2, 0, 0, 0}, {0xb9, 4, 0, 0, 0}},                       // the start: the level
     {0x1153d4cb, {0xe8, 0xc0, 0x31, 0x75, 0xf0}, {0xb8, kFastest, 0, 0, 0}},   // each step: "ask for the usual number"
-    {0x1153e06d, {0xe8, 0x1e, 0x26, 0x75, 0xf0}, {0xb8, kFastest, 0, 0, 0}},   // the same, before it takes a part of it
+    {0x1153e06d, {0xe8, 0x1e, 0x26, 0x75, 0xf0}, {0xb8, kFastest, 0, 0, 0}},   // the same, before it takes 1 to 3 times that
     {0x10d140b2, {0xe8, 0xd9, 0xc5, 0xf7, 0xf0}, {0xb8, kFastest, 0, 0, 0}},   // after a scene, such as the line-ups
 };
 
