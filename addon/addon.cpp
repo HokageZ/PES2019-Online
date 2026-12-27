@@ -282,7 +282,10 @@ static DWORD WINAPI work(void*) {
     bool menu = !right_version();
     if (menu) say("this is another version of the game; the Online page stays as it is");
     for (int i = 0; i < 600; i++) {                // the program may still be unpacking itself
-        if (!menu && (menu = change_online_page())) say("the Online page now has Host, Team and Join");
+        if (!menu && (menu = change_online_page())) {
+            say("the Online page now has Host, Team and Join");
+            say(let_people_watch() ? "whoever picks no side watches" : "watching is not possible");
+        }
         if (int n = hook_network()) say("network functions hooked: %d", n);
         Sleep(i < 100 ? 100 : 1000);
     }

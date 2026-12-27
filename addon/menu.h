@@ -67,6 +67,18 @@ static bool my_press(BYTE* action) {
     return g_press(action);
 }
 
+// Whoever has chosen no side when a team match starts would be put on one by the game. All its
+// later steps can do without: they pass over a person with no side. So we leave that step out,
+// and that person watches the match.
+enum : DWORD { kNobodyLeft = 0xb44ad7a };      // "if everybody has a side, skip the next step"
+
+static bool let_people_watch() {
+    BYTE* at = game() + kNobodyLeft;
+    if (memcmp(at, "\x0f\x84\xcd\0\0\0\x31\xff", 8)) return false;
+    put<WORD>(at, 0xe990);                     // the same jump, but always
+    return true;
+}
+
 // False while the game has not built its table yet.
 static bool change_online_page() {
     static const char* const events[] = {"myclub", "compeonline", "rankmatch", "online_coop", "quick", "freelobby", "multilobby"};
