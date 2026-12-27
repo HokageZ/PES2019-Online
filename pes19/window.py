@@ -496,7 +496,7 @@ class Window:
         self.page = "home"
         self.clear()
         self.frame()
-        cards = (("play", "START THE GAME", "Then open the Online page: Host opens a room, Join takes you to a friend.", self.start_game),
+        cards = (("play", "START THE GAME", "Then open the Online page to host a match, host a team match or join a friend.", self.start_game),
                  ("code", "COPY MY FRIEND CODE", "Send it to your friends in any chat. It never changes.", self.copy_code),
                  ("add", "ADD A FRIEND", "Copy the code your friend sent you, then press here.", self.add_friend))
         for i, (kind, title, what, action) in enumerate(cards):

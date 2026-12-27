@@ -134,21 +134,79 @@ them belongs to the "pre-join room" steps.
 `tunnel.py` carries step 3 between two PCs. Each game believes it is 127.0.0.5; the other
 player appears at 127.0.0.1 or 127.0.0.9, so both games agree on who has the lower address.
 
+## Team rooms and the relay
+
+The Team Play Lobby (mode 48) has rooms with `match_type` `MULTI` for up to 22 people, who
+all play in the same match. Room, side and start work with the commands above, except:
+
+- `CMD_CREATEJOIN_ROOM` asks for `use_original_player: YES` unless the player changes it.
+- `CMD_ENTRY_GAME` only means "ready" and always says `AWAY`. The side comes later, through
+  the relay. `gameNum` 2 and 4 for the first two is accepted.
+- Also asked: `CMD_GET_GAMERELAY`, `CMD_GET_ENTRY_GAME`, `CMD_GET_ROOM_BESTPLAYER`,
+  `CMD_GET_POSITION_RATING`, `CMD_GET_GAMERELAY_QUALITYCHECKLIST`. Empty lists are fine.
+
+`CMD_GET_GAMERELAY` answers `{"gamerelay": {"gamerelay_index": 0, "ip_addr": "...", "port":
+..., "grid": 0}, "game_sycom": "0"}`. From then on every game talks only to that server, over
+UDP, about every 19 ms. `pes19/relay.py` is one. All numbers are big-endian unless noted.
+
+**1. Encryption.** Packet = `head:u8 | checksum:u16 | content`. In `head`, bit 7 marks a key,
+bit 6 says that everything after it is zlib-compressed, the rest is random. The checksum is the
+internet checksum (RFC 1071) of the packet with a zero checksum and without bit 6. The whole
+packet is then encrypted: `c[i] = p[i] ^ c[i-1] ^ k[i]`, `c[-1] = 0xEA`, `k` = RC4 started anew
+for each packet.
+
+- The game first sends a key packet with 4 random bytes, encrypted with a 256 byte key that
+  is the same in every copy (`FIRST_KEY`). It repeats it until answered.
+- The server answers with a key packet: 256 bytes, a key of its choice XOR the RC4 stream of
+  `a977d392db0e55b99d1641c2d4f82739`. Both use that key afterwards.
+
+**2. Packets.** `number:u32 | flags:u8`, then sections. Flag `0x80`: please send a receipt.
+Flag `0x40`: a receipt follows, `number:u32 | milliseconds it waited:u8`.
+
+**3. Sections**, one per stream: `stream << 4 | (stream << 4 | flags) | expected:u32`.
+`expected` is the first unit the sender has not received yet, so it confirms all before it.
+
+- Flag 2, units that must arrive: `count-1:u8`, then runs of `first unit:u32 | size-1:u16 |
+  data`, where the data is units of `length:u8 | bytes`. What is not confirmed within about
+  110 ms is sent again.
+- Flag 1, sent once: `0x80 and/or 0x40` for two groups, each `count-1:u8`, then
+  `size-1:u16 | data`.
+
+**4. Opening.** Stream 0 is the line: the game sends `80`, the server `90`; closing is `40`
+and `50`. Stream 1 opens channels: `80 <channel>` is answered with `90 <channel>`, `40` with
+`50`. A channel has the same number as its stream.
+
+**5. Channels.**
+
+| Channel | From a game | What the server does |
+|---|---|---|
+| 5 | - | Sends who is here, one byte each, starting with its own `00`: number (5 bits), `0x40` that is you, `0x80` a player. Needed within 10 s, and again after each change |
+| 9 | Input for one frame of the match | Puts `number << 3` in front and sends it to everyone, **also back to the sender**. The match waits until it has everybody's |
+| 10, 12, 15 | Pieces for all others | Puts `0x4000 \| number << 4` (2 bytes) in front and passes them on |
+| 14 | Pieces for one player, after `0x8000 \| receiver << 9` (2 bytes) | Takes that off, puts the same as above in front |
+| 11, 13 | Settings and a small status for the server | Nothing; the games do not miss an answer |
+
+10 is the big exchange while the match loads. 12 is `frame:u32 | checksum:u32` (little-endian)
+about every second: equal numbers from all games mean they show the same match. Messages on 14
+and 15 are zlib(msgpack) in pieces: `total length:u16 | 14 bytes`, then `0x80 | n | n bytes`.
+They choose sides, teams and positions among the games; the server need not understand them.
+
 ## The Online page
 
 `addon/menu.h` changes it in memory, only in the exe with timestamp `0x5BAD5408`:
 
 - The table of tiles is at RVA `0x2F30560`: 7 rows of `0xB0` bytes. Two bytes hold the
   number 7 and both must change: one for copying the rows, one for the returned count.
-- Both cards keep mode 47 (friendly match lobby). 46 leads to team selection, 48 to the
-  team play lobby.
+- A tile's mode decides where it leads: 47 friendly match lobby, 48 team play lobby, 46 team
+  selection. When a card is pressed, the mode is at `+0x24` of the action, so the add-on can
+  still change it for Join, which has to open the kind of lobby the friend is in.
 - The add-on recognises the pressed card by its title and tells the helper through shared
-  memory named `PES19-Online-<process id>`.
+  memory named `PES19-Online-<process id>`; the helper says there which lobby Join should open.
 
 ## Still open
 
 - `CMD_SEND_TAMPER_DATA` is not answered on purpose.
-- how the game numbers players 3 and 4, and whether 2 v 2 needs the team play lobby
+- what channel 13 of the relay is for (`10 30 e0` about four times a second)
 - how, or whether, the game shows a running match to people in the room without a side
 - whether `use_original_player` really means "allow edited players"; only `NO` is accepted
 - AES packets
