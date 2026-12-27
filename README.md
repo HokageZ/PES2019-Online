@@ -9,13 +9,13 @@
 
 <br>
 
-<a href="https://github.com/HokageZ/pes2019-online/releases/latest/download/PES19-Online-Setup.exe"><img src="docs/images/download.png" width="420" alt="Download the setup program for Windows 10 and 11"></a>
+<a href="https://github.com/HokageZ/PES2019-Online/releases/latest/download/PES19-Online-Setup.exe"><img src="docs/images/download.png" width="420" alt="Download the setup program for Windows 10 and 11"></a>
 
 <br>
 
-[![Release](https://img.shields.io/github/v/release/HokageZ/pes2019-online?style=flat-square&label=version&color=0d76ec&labelColor=2b1a68)](https://github.com/HokageZ/pes2019-online/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/HokageZ/pes2019-online/total?style=flat-square&color=0d76ec&labelColor=2b1a68)](https://github.com/HokageZ/pes2019-online/releases)
-[![Build](https://img.shields.io/github/actions/workflow/status/HokageZ/pes2019-online/build.yml?branch=main&style=flat-square&label=build&labelColor=2b1a68)](https://github.com/HokageZ/pes2019-online/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/HokageZ/PES2019-Online?style=flat-square&label=version&color=0d76ec&labelColor=2b1a68)](https://github.com/HokageZ/PES2019-Online/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/HokageZ/PES2019-Online/total?style=flat-square&color=0d76ec&labelColor=2b1a68)](https://github.com/HokageZ/PES2019-Online/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/HokageZ/PES2019-Online/build.yml?branch=main&style=flat-square&label=build&labelColor=2b1a68)](https://github.com/HokageZ/PES2019-Online/actions/workflows/build.yml)
 ![Game version](https://img.shields.io/badge/PES%202019-1.02.00%20with%20Data%20Pack%202.00-0d76ec?style=flat-square&labelColor=2b1a68)
 
 [Install](#install) &nbsp;·&nbsp; [Play](#play) &nbsp;·&nbsp; [Friends](#friends) &nbsp;·&nbsp; [Connection](#connection) &nbsp;·&nbsp; [Edited players](#edited-players) &nbsp;·&nbsp; [What works](#what-works) &nbsp;·&nbsp; [How it works](#how-it-works)
@@ -94,7 +94,7 @@ One switch, and the game starts without connecting. For when you play alone.
 
 ## Install
 
-1. **[Download `PES19-Online-Setup.exe`](https://github.com/HokageZ/pes2019-online/releases/latest/download/PES19-Online-Setup.exe)**
+1. **[Download `PES19-Online-Setup.exe`](https://github.com/HokageZ/PES2019-Online/releases/latest/download/PES19-Online-Setup.exe)**
 2. Run it, type your name, check that it found your `PES2019.exe`, and press **Install**.
 3. Everyone who wants to play does the same.
 
@@ -288,7 +288,7 @@ This is a young project. Here is what has really been tried.
 | <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Rematch in a team room, a player leaving in the middle | Not tried yet |
 | <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Watching a match | Not tried yet |
 
-**Something failed, or something worked?** Please [open an issue](https://github.com/HokageZ/pes2019-online/issues).
+**Something failed, or something worked?** Please [open an issue](https://github.com/HokageZ/PES2019-Online/issues).
 The file `pes19-online\data\helper.log` helps to find the cause. It holds player names, so read
 it before you post it.
 

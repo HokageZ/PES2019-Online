@@ -1,0 +1,45 @@
+name: Something does not work
+description: Tell us what happened, so it can be fixed
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, and what did you see? If the game or the setup program showed a message, write it here.
+    validations:
+      required: true
+  - type: dropdown
+    id: when
+    attributes:
+      label: When did it happen?
+      options:
+        - Installing or updating
+        - Starting the game
+        - Hosting
+        - Joining a friend
+        - During a 1 v 1 match
+        - During a team match
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the mod
+      description: The setup program shows it at the top right.
+      placeholder: 0.6.0
+    validations:
+      required: true
+  - type: input
+    id: line
+    attributes:
+      label: Last connection
+      description: If it was in a match, copy what the first page of the setup program says after "Last connection".
+      placeholder: "Straight to your friend: 44 ms, 1.2% lost and repaired"
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The file `pes19-online\data\helper.log` in your game folder. It holds player names, and everybody can read this page, so remove what you don't want to show. Never post your friend code or `friends.json`.
+      render: text
