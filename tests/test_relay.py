@@ -108,6 +108,43 @@ class Party:
             self.clock.pass_(0.019)
 
 
+class Match(Party):
+    """Games that play: a frame when everybody's input for it is there, and with it one new input of their own."""
+
+    def __init__(self, ways, loss=0.0):
+        super().__init__(len(ways), loss)
+        self.ways = ways                             # seconds from each game to the relay
+        for i, game in enumerate(self.games):
+            twice = r.Twice()
+            game.send = lambda p, i=i, twice=twice: self.travel(i, lambda data=twice.pack(p): self.arrive(i, twice.unpack(data)))
+            game.played, game.log, game.queues = 0, [], [[] for _ in ways]
+            for _ in range(r.LEAD):
+                game.say(9, b"\xfa")
+
+    def arrive(self, i, packets):
+        for packet in packets:
+            self.relay.received(i + 1, packet, lambda a: self.travel(i, lambda: self.games[i].received(a)))
+
+    def travel(self, i, arrive):
+        if self.lucky():
+            self.clock.later(self.ways[i] * self.random.uniform(1, 1.2), arrive) if self.ways[i] else arrive()
+
+    def play(self, seconds):
+        """Each game's frames per second."""
+        before, packets = [g.played for g in self.games], 0
+        for step in range(round(seconds * 60)):
+            for i, game in enumerate(self.games):
+                for unit in game.got.pop(9, []):
+                    game.queues[(unit[0] >> 3) - 1].append(unit[1:])
+                if all(game.queues):
+                    game.log.append(tuple(q.pop(0) for q in game.queues))
+                    game.played += 1
+                    game.say(9, bytes((0xD0, i, game.played & 255)) if game.played % 20 == 0 else b"\xfa")
+                game.tick()
+            self.clock.pass_(1 / 60)
+        return [(g.played - b) / seconds for g, b in zip(self.games, before)]
+
+
 class Layers(unittest.TestCase):
     def test_encryption(self):
         # made with the code that talked to the real game first
@@ -143,6 +180,22 @@ class Layers(unittest.TestCase):
                 r.unpack(packet[:size])
             except (ValueError, IndexError, r.struct.error):
                 pass
+
+
+    def test_a_lost_packet_comes_with_the_next_one(self):
+        a, b = r.Twice(), r.Twice()
+        packets = [bytes([i]) * 50 for i in range(9)]
+        sent = [a.pack(p) for p in packets]
+        self.assertEqual([p for i, data in enumerate(sent) if i not in (0, 3, 6) for p in b.unpack(data)], packets)
+        self.assertEqual(b.unpack(sent[8]), [])                                      # nothing arrives twice
+        late = r.Twice()
+        self.assertEqual([p for i in (1, 0, 3, 2) for p in late.unpack(sent[i])], [packets[i] for i in (0, 1, 2, 3)])
+        self.assertEqual([len(late.unpack(late.pack(b"key?"))) for _ in range(3)], [1, 1, 1])       # asked until answered
+        big = r.Twice()
+        big.pack(bytes(600))
+        self.assertLess(len(big.pack(bytes(600))), 700)
+        for junk in (b"", b"\0", b"\xff\xff", b"\0\0", os.urandom(30)):
+            late.unpack(junk)
 
 
 class Rooms(unittest.TestCase):
@@ -225,3 +278,40 @@ class Rooms(unittest.TestCase):
         for _ in range(r.BACKLOG + 10):
             party.relay.unit(party.relay.players[1], 12, b"x" * 8)
         self.assertEqual(list(party.relay.players), [1])
+
+
+class Distance(unittest.TestCase):
+    """The games wait for each other in every frame. That must not cost speed when the players are far apart."""
+
+    def check(self, ways, loss=0.0, least=57):
+        match = Match(ways, loss)
+        match.play(3)
+        self.assertGreater(min(match.play(10)), least)
+        length = min(len(g.log) for g in match.games)
+        self.assertTrue(all(g.log[:length] == match.games[0].log[:length] for g in match.games))
+        return match, [p.extra for p in match.relay.players.values()]
+
+    def test_the_match_keeps_its_speed(self):
+        self.assertLessEqual(self.check([0, 0])[1][0], 2)
+        extra = self.check([0, 0.05])[1]
+        self.assertLess(extra[0], extra[1])                    # only who is far away gets a delay
+        self.assertLess(extra[1], 11)                          # 100 to 120 ms there and back are 6 to 7 frames
+        self.check([0, 0.02, 0.06, 0.12])
+
+    def test_a_full_room(self):
+        self.check([0, 0.1] + [0.03] * 8)
+
+    def test_with_packets_lost(self):
+        self.check([0, 0.05, 0.08], loss=0.03)
+
+    def test_the_delay_goes_away_when_the_line_gets_better(self):
+        match, extra = self.check([0, 0.12])
+        match.ways = [0, 0.02]
+        match.play(40)
+        self.assertLess(match.relay.players[2].extra, extra[1] - 6)
+        self.assertGreater(min(match.play(5)), 57)
+
+    def test_only_quiet_frames_are_repeated(self):
+        match, _ = self.check([0, 0.1])
+        moves = [frame[1] for frame in match.games[0].log if frame[1] != r.SAME]
+        self.assertEqual([m[2] for m in moves], [n * 20 & 255 for n in range(1, len(moves) + 1)])

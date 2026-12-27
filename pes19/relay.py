@@ -10,7 +10,9 @@ Layouts: docs/PROTOCOL.md, "Team rooms and the relay".
 """
 import asyncio
 import base64
+import collections
 import logging
+import math
 import os
 import random
 import struct
@@ -34,7 +36,12 @@ ROOM = 900                        # bytes of streams we put into one packet, so 
 GAP = 0.012                       # seconds between two packets to the same game, unless there is no hurry
 SILENCE = 30                      # seconds until a game that says nothing counts as gone; loading a match may block it
 AHEAD = 4096                      # units a game may be ahead of what has arrived
+UNDER_WAY = 600                   # units of a stream sent and not confirmed yet: 22 inputs a frame for almost half a second
 BACKLOG = 20000                   # units waiting for a game that does not take them any more
+SAME = b"\xfa"                    # an input: as in the frame before
+FRAMES = 60                       # of a match in one second
+LEAD = 2                          # a game sends its input this many frames before the match needs it
+MOST_EXTRA = 30                   # frames we add to that at most, half a second
 
 LINK, CHANNELS, MEMBERS, INPUT = 0, 1, 5, 9            # streams with a meaning of their own
 # What the games use a channel for: talk with the server, to one player, to everyone else.
@@ -190,8 +197,9 @@ class Stream:
     def __init__(self, number):
         self.number = number
         self.expected, self._early = 0, {}                  # from the game
-        self._first, self._out, self._sent = 0, [], []      # to the game; of each unit, when it was sent and how often
+        self._first, self._out, self._sent = 0, [], []      # to the game; of each unit, when it was sent, how often, and since when we have it
         self.loose = ([], [])
+        self.took = None                                    # how long the unit confirmed last was on its way
 
     def arrived(self, start, units):
         """All units that are complete and in order now."""
@@ -204,12 +212,12 @@ class Stream:
             self.expected += 1
         return ready
 
-    def write(self, unit, loose=None):
+    def write(self, unit, loose=None, now=0):
         if loose is not None:
             self.loose[loose].append(unit)
         else:
             self._out.append(unit)
-            self._sent.append((0, 0))
+            self._sent.append((0, 0, now))
 
     def waiting(self):
         return len(self._out)
@@ -219,22 +227,24 @@ class Stream:
         done = min(expected - self._first, len(self._out))
         if done <= 0:
             return None
-        when, times = self._sent[done - 1]
+        when, times, since = self._sent[done - 1]
+        self.took = now - since
         del self._out[:done], self._sent[:done]
         self._first += done
         return now - when if times == 1 else None
 
-    def section(self, now, patience, room):
-        """What to send now: new units, and those that must have got lost. And how many bytes are left for others."""
+    def section(self, now, patience, room, copies=1):
+        """What to send now: new units (in `copies` packets one after the other) and those that must
+        have got lost. And how many bytes are left for others."""
         runs, last = [], None
-        for i, unit in enumerate(self._out[:64]):
-            when, times = self._sent[i]
-            if times and now - when < patience:
+        for i, unit in enumerate(self._out[:UNDER_WAY]):
+            when, times, since = self._sent[i]
+            if times >= copies and now - when < patience:
                 continue
             if room < len(unit) + 7:
                 break
             room -= len(unit) + (1 if last == i - 1 else 7)
-            self._sent[i], number = (now, times + 1), self._first + i
+            self._sent[i], number = (now, times + 1, since), self._first + i
             if runs and last == i - 1:
                 runs[-1][1].append(unit)
             else:
@@ -245,6 +255,31 @@ class Stream:
 
     def fresh(self):
         return bool(self.loose[0] or self.loose[1] or self._sent and not self._sent[-1][1])
+
+
+class Twice:
+    """The packets of a friend's game on their way to the relay: each one also travels along with the next.
+
+    A game repeats an input that got lost only after 110 ms, and the match stands still until then.
+    """
+
+    def __init__(self):
+        self._before = b""
+        self._seen = collections.deque(maxlen=8)
+
+    def pack(self, packet):
+        before, self._before = self._before, packet
+        return len(packet).to_bytes(2, "big") + packet + (before if len(before) + len(packet) < ROOM else b"")
+
+    def unpack(self, data):
+        """The packets in it that are new."""
+        size = 2 + int.from_bytes(data[:2], "big")
+        packet, before = data[2:size], data[size:]
+        new = [before] if before and before not in self._seen else []
+        if packet not in self._seen or len(packet) < 40:         # the game asks for a key until it gets the answer
+            new.append(packet)
+        self._seen.extend(new)
+        return new
 
 
 # --- the relay ----------------------------------------------------------
@@ -262,6 +297,8 @@ class Player:
         self.streams = {n: Stream(n) for n in (LINK, CHANNELS)}
         self._packets, self._receipt, self._command = 0, None, b""
         self._last, self.trip = 0, 0.05   # when we last sent; seconds there and back
+        self.way, self.sway = 0.0, 0.0    # seconds until an input is confirmed, and how much that varies
+        self.extra, self._calm = 0, 0     # frames added to this player's inputs; since when we need fewer
 
     def received(self, packet):
         self.heard = self.relay.clock()
@@ -286,6 +323,11 @@ class Player:
             stream = self.stream(part.stream)
             if (trip := stream.confirmed(part.expected, self.heard)) is not None:
                 self.trip += (trip - self.trip) / 8
+            if part.stream == INPUT and stream.took is not None:
+                self.way = self.way or stream.took
+                self.sway += (abs(stream.took - self.way) - self.sway) / 16
+                self.way += (stream.took - self.way) / 16
+                stream.took = None
             for start, units in part.runs:
                 for unit in stream.arrived(start, units):
                     self.relay.unit(self, part.stream, unit)
@@ -323,7 +365,7 @@ class Player:
 
     def write(self, channel, unit, loose=None):
         stream = self.stream(channel)
-        stream.write(unit, loose)
+        stream.write(unit, loose, self.relay.clock())
         if stream.waiting() > BACKLOG:
             log.info("relay: player %d takes nothing any more", self.number)
             self.relay.leave(self.number)
@@ -349,15 +391,37 @@ class Player:
             receipt = receipt[0], min(255, int((now - receipt[1]) * 1000))
         room, sections = ROOM, []
         for number, stream in sorted(self.streams.items()):
-            # The match stands still while one input is missing. They are tiny, so all that are not
-            # confirmed go into every packet: then a lost packet costs no time.
-            patience = 0 if number == INPUT and stream.waiting() < 32 else min(0.5, max(0.1, self.trip * 1.5 + 0.02))
-            section, room = stream.section(now, patience, room)
+            # The match stands still while one input is missing. They are tiny, so each goes into
+            # three packets: then a lost packet costs no time.
+            section, room = stream.section(now, min(0.5, max(0.1, self.trip * 1.5 + 0.02)), room, 3 if number == INPUT else 1)
             sections.append(section)
         self.send(self._cipher.encrypt(seal(pack(self._packets, sections, receipt))))
         self._packets += 1
         if any(stream.fresh() for stream in self.streams.values()):
             self.soon()
+
+    def inputs(self, unit):
+        """The inputs for the match that become of this one.
+
+        A game makes one input for each frame it plays, LEAD frames ahead, and plays a frame once
+        it has everybody's input for it. If the way to the relay and back takes longer than LEAD
+        frames, the match has to wait for this player in every frame and runs in slow motion. So
+        we repeat an input of theirs a few times. All games see the same, their match stays the
+        same, and from then on this player's inputs come that many frames earlier.
+        """
+        if unit != SAME:
+            return [unit]
+        needed = min(MOST_EXTRA, max(0, math.ceil((self.way + 3 * self.sway) * FRAMES) + 1 - LEAD))
+        now = self.relay.clock()
+        if needed > self.extra:
+            added, self.extra = needed - self.extra, needed
+            return [unit] * (1 + added)
+        if needed > self.extra - 2:
+            self._calm = now
+        elif now - self._calm > 10:       # fewer have been enough for a while: leave one out
+            self.extra, self._calm = self.extra - 1, now - 9
+            return []
+        return [unit]
 
     def close(self):
         self.open.clear()
@@ -417,9 +481,10 @@ class Relay:
             return sender.command(channel, unit)
         use = USE.get(channel, SERVER)
         if channel == INPUT:              # the sender's own comes back too: the match runs on what the relay says
-            for player in list(self.players.values()):
-                if INPUT in player.open:
-                    player.write(INPUT, bytes([sender.number << 3]) + unit, loose)
+            for unit in sender.inputs(unit):
+                for player in list(self.players.values()):
+                    if INPUT in player.open:
+                        player.write(INPUT, bytes([sender.number << 3]) + unit, loose)
         elif use != SERVER and unit:
             receiver = None
             if use == ONE:

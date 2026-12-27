@@ -13,7 +13,7 @@ from .friends import player_id, read_code
 from .lobby import ADDRESS_FIELDS, TEAM, GameError, Hall, address, text
 from . import presence
 from .local import PAGES, PAGES_PORT
-from .relay import Door, Relay
+from .relay import Door, Relay, Twice
 from .stock import StockRule
 from .windows import country
 from .tunnel import HEAD, HERE, RELAY, Tunnel, port_of
@@ -106,8 +106,8 @@ OWN_CODE = notice("THAT IS YOUR OWN CODE", "Copy the code your friend sent you. 
 AWAY = notice("YOUR FRIEND IS OFFLINE", "They are saved in your list. When they have started the game and chosen Host, go back and "
               "choose Join again.")
 NOT_HOSTING = notice("YOUR FRIEND IS NOT HOSTING YET", "They are online. Ask them to choose Host. Then go back and choose Join again.")
-OTHER_KIND = notice("YOUR FRIEND IS READY FOR YOU", "Go back and choose Join once more. They host the other kind of match, and the "
-                    "game now knows which one.")
+OTHER_KIND = notice("YOUR FRIEND IS READY FOR YOU", "They host the other kind of match. Go back to the Online page and choose Join "
+                    "once more: now it leads to them.")
 OLD_CODE = notice("THIS CODE IS NOT VALID ANY MORE", "Ask your friend for a new one: they get it when they choose Host.")
 FULL = notice("YOUR FRIEND'S LOBBY IS FULL", "Go back and try again later.")
 EDITED = notice("YOU HAVE EDITED PLAYERS", "Online everyone plays with the normal players. Go back and choose Restart: the game opens again "
@@ -189,6 +189,7 @@ class Session:
     room: object = None
     address: dict = field(default_factory=dict)
     lists: dict = field(default_factory=dict)      # subscribed list -> rqid
+    twice: Twice = field(default_factory=Twice)    # this game's packets for a relay on another PC
 
 
 class Server:
@@ -365,8 +366,8 @@ class Server:
             return
         if sender and target == RELAY:
             if relay := self._relay(sender):
-                relay.received(sender.pid, packet[HEAD.size:],
-                               lambda answer: sender.link.send_packet(HEAD.pack(RELAY, sender.pid) + answer))
+                for one in sender.twice.unpack(packet[HEAD.size:]):
+                    relay.received(sender.pid, one, lambda answer: sender.link.send_packet(HEAD.pack(RELAY, sender.pid) + answer))
             return
         for session in self._sessions:
             if session.remote and not sender:                  # we play at a friend's: they know the way
@@ -384,7 +385,7 @@ class Server:
         """From the game on this PC. The room may be here or at a friend's."""
         for session in [s for s in self._sessions if not s.friend]:
             if session.remote:
-                session.remote.send_packet(HEAD.pack(session.pid, RELAY) + packet)
+                session.remote.send_packet(HEAD.pack(session.pid, RELAY) + session.twice.pack(packet))
             elif relay := self._relay(session):
                 relay.received(session.pid, packet, self.door.deliver)
 
