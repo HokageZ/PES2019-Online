@@ -356,6 +356,8 @@ class Player:
             self._command = self._command[2:]
             if command == 0x80:
                 self.open.add(channel)
+                if channel == INPUT:
+                    self.extra = 0        # a new match: nothing of ours waits there yet
                 self.stream(CHANNELS).write(bytes((0x90, channel)))
             elif command == 0x40:
                 self.open.discard(channel)

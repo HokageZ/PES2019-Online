@@ -221,6 +221,8 @@ in the last quarter of a second.
 ## Still open
 
 - `CMD_SEND_TAMPER_DATA` is not answered on purpose.
-- how, or whether, the game shows a running match to people in the room without a side
+- what a person without a side sees of a team match. When the match starts, each game puts everyone
+  who is still in the middle (side 2) on the smaller side, at RVA `0xb44a940`. The add-on skips
+  that; the step after it passes over people with side 2.
 - whether `use_original_player` really means "allow edited players"; only `NO` is accepted
 - AES packets

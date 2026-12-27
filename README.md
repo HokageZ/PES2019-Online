@@ -47,6 +47,9 @@ room and can play again.
 chooses the team and the tactics. The host's PC passes everybody's moves on, so the one with the best connection should host. If
 a friend is far away, only *their* buttons react a little later; the match keeps its speed.
 
+**To watch**, join a team room and stay in the middle when the others pick their sides. This is
+new and nobody has tried it yet: please tell us what you see.
+
 ### Friends
 
 A code is needed once. From then on you are in each other's list, and **Join** shows each
@@ -92,7 +95,9 @@ removes both. No file of the game is changed at any time.
 | Edited players put away for the match and brought back, also when the game is killed | Works in the real game, tested with one edited player |
 | Install, update, uninstall | Works; after uninstalling, the game folder was identical to before |
 | Team matches | Two copies on one PC played one up to the 80th minute, always showing the same picture. **More than two players only in a simulation** (4 and 10 players, up to 290 ms there and back, 3% of the packets lost: full speed) |
-| Watching a match without playing | Not built |
+| Two friends who live far apart in a team match | Full speed in the simulation, **not tried in the real game with the final version** |
+| Rematch in a team room, a player leaving in the middle | **Not tried yet** |
+| Watching a match | New and **not tried yet** |
 
 If something fails, look in `pes19-online\data\helper.log`, or open an issue. That file
 holds player names, so read it before you post it.

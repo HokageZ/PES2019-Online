@@ -301,6 +301,21 @@ class Distance(unittest.TestCase):
     def test_a_full_room(self):
         self.check([0, 0.1] + [0.03] * 8)
 
+    def test_a_second_match_in_the_same_room(self):
+        match, extra = self.check([0, 0.05])
+        for _ in range(60):                                    # the match is over; what is under way arrives
+            for game in match.games:
+                game.tick()
+            match.clock.pass_(1 / 60)
+        for game in match.games:
+            game.got.pop(9, None)
+            game.queues = [[] for _ in match.games]
+            game.say(r.CHANNELS, bytes((0x40, 9, 0x80, 9)))
+            for _ in range(r.LEAD):
+                game.say(9, b"\xfa")
+        match.play(3)
+        self.assertGreater(min(match.play(5)), 57)
+
     def test_with_packets_lost(self):
         self.check([0, 0.05, 0.08], loss=0.03)
 
