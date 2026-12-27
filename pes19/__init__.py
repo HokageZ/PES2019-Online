@@ -1,1 +1,2 @@
-"""Fan-made PES 2019 online server (login stage)."""
+"""PES 2019 Online."""
+VERSION = "0.2.0"

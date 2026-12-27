@@ -26,7 +26,9 @@ def snapshot(folder):
     return found
 
 
-class Setup(unittest.TestCase):
+class StandIn(unittest.TestCase):
+    """A folder that looks like the game's."""
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -43,7 +45,9 @@ class Setup(unittest.TestCase):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
-        env = mock.patch.dict(os.environ, {"PES19_DOCUMENTS": os.path.join(tmp.name, "docs"), "LOCALAPPDATA": os.path.join(tmp.name, "local")})
+        env = mock.patch.dict(os.environ, {"PES19_DOCUMENTS": os.path.join(tmp.name, "docs"), "LOCALAPPDATA": os.path.join(tmp.name, "local"),
+                                           "PES19_PROFILE": os.path.join(tmp.name, "profile")})
+        self.profile = os.path.join(tmp.name, "profile", "friends.json")
         env.start()
         self.addCleanup(env.stop)
         self.before = snapshot(self.folder)
@@ -56,6 +60,8 @@ class Setup(unittest.TestCase):
     def install(self, name="Omar"):
         setup.install(self.game, name, self.program)
 
+
+class Setup(StandIn):
     def refused(self, words):
         before = snapshot(self.folder)
         with self.assertRaisesRegex(setup.Problem, words):
@@ -66,7 +72,7 @@ class Setup(unittest.TestCase):
         self.install()
         after = snapshot(self.folder)
         self.assertEqual({k: after[k] for k in self.before}, self.before)
-        self.assertEqual({k for k in after if k not in self.before} - {"pes19-online\\data\\friends.json"},
+        self.assertEqual({k for k in after if k not in self.before},
                          {"winhttp.dll", "pes19-online", "pes19-online\\data", "pes19-online\\PES19-Online.exe"})
         self.assertTrue(setup.installed(self.game))
         for name in ("helper.log", "helper.log.1", "addon.log", "edits.log"):
@@ -77,13 +83,38 @@ class Setup(unittest.TestCase):
 
     def test_update_keeps_the_friend_code(self):
         self.install()
-        path = os.path.join(self.folder, "pes19-online", "data", "friends.json")
+        path = self.profile
         with open(path, encoding="utf-8") as f:
             first = f.read()
         self.assertEqual(setup.known_name(self.game), "Omar")
         self.install("Omar S")
         with open(path, encoding="utf-8") as f:
             self.assertEqual(f.read(), first.replace("Omar", "Omar S"))
+
+    def test_uninstall_keeps_the_friends_for_next_time_or_not(self):
+        self.install()
+        with open(self.profile, encoding="utf-8") as f:
+            first = f.read()
+        setup.uninstall(self.game)
+        self.assertEqual(setup.known_name(), "Omar")
+        self.install()
+        with open(self.profile, encoding="utf-8") as f:
+            self.assertEqual(f.read(), first)
+        setup.uninstall(self.game, keep_friends=False)
+        self.assertFalse(os.path.exists(os.path.dirname(self.profile)))
+        self.assertEqual(setup.known_name(), "")
+
+    def test_friends_of_version_0_1_move_out_of_the_game_folder(self):
+        self.install()
+        old = os.path.join(self.folder, "pes19-online", "data", "friends.json")
+        os.replace(self.profile, old)
+        with open(old, encoding="utf-8") as f:
+            first = f.read()
+        self.assertEqual(setup.known_name(self.game), "Omar")
+        self.install()
+        self.assertFalse(os.path.exists(old))
+        with open(self.profile, encoding="utf-8") as f:
+            self.assertEqual(f.read(), first)
 
     def test_refusals_change_nothing(self):
         self.write(os.path.join(self.folder, "winhttp.dll"), b"MZ another mod")

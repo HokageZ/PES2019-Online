@@ -78,7 +78,7 @@ class HelperCase(unittest.IsolatedAsyncioTestCase):
     def start(self):
         self.system.open_game()
         self.helper = helper.Helper(r"C:\game\pes19-online\PES19-Online.exe", 1, Edits("x", self.system), self.system)
-        return asyncio.create_task(self.helper.run(self.data, node=Node, clipboard=Clipboard))
+        return asyncio.create_task(self.helper.run(os.path.join(self.data, "friends.json"), node=Node, clipboard=Clipboard))
 
     async def online(self):
         """Go online like the game does; returns the names in the lobby list."""

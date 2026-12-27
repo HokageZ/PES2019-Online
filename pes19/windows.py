@@ -1,6 +1,7 @@
 """The Windows side: finding, watching and starting the game, names that processes share, the clipboard."""
 import contextlib
 import ctypes
+import itertools
 import os
 import subprocess
 import sys
@@ -256,6 +257,47 @@ def find_game(near):
     while os.path.dirname(folders[-1]) != folders[-1]:
         folders.append(os.path.dirname(folders[-1]))
     return next((os.path.normpath(p) for f in folders if valid_game(p := os.path.join(f, GAME_EXE))), "")
+
+
+def _said_by_windows():
+    """Folders in Windows' own list of installed programs whose name fits the game."""
+    for root in winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER:
+        for view in winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY:
+            with contextlib.suppress(OSError), winreg.OpenKey(root, r"Software\Microsoft\Windows\CurrentVersion\Uninstall", 0,
+                                                              winreg.KEY_READ | view) as programs:
+                for i in range(winreg.QueryInfoKey(programs)[0]):
+                    with contextlib.suppress(OSError), winreg.OpenKey(programs, winreg.EnumKey(programs, i)) as program:
+                        if "2019" in winreg.QueryValueEx(program, "DisplayName")[0]:
+                            yield winreg.QueryValueEx(program, "InstallLocation")[0]
+
+
+def _usual_places():
+    """Folders with 2019 in their name, in the usual places of every hard disk."""
+    letters = ctypes.windll.kernel32.GetLogicalDrives()
+    for drive in (f"{chr(65 + i)}:\\" for i in range(26) if letters >> i & 1):
+        if ctypes.windll.kernel32.GetDriveTypeW(drive) != 3:          # a hard disk
+            continue
+        for place in "", "Games", "Program Files (x86)", "Program Files":
+            folders = [os.path.join(drive, place)]
+            for _ in range(2 if place == "Games" else 1):
+                below = []
+                for folder in folders:
+                    with contextlib.suppress(OSError):
+                        below += [entry.path for entry in os.scandir(folder) if entry.is_dir()]
+                yield from (f for f in below if "2019" in os.path.basename(f))
+                folders = below
+
+
+def search_game():
+    """The game, wherever it is, or ""."""
+    for folder in itertools.chain(_said_by_windows(), _usual_places()):
+        if folder and valid_game(path := os.path.join(folder, GAME_EXE)):
+            return os.path.normpath(path)
+    return ""
+
+
+def start_as_administrator(program, arguments):
+    ctypes.windll.shell32.ShellExecuteW(None, "runas", program, arguments, None, 1)
 
 
 def country():

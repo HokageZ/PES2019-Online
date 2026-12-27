@@ -7,7 +7,6 @@ Online matches need the players the game shipped with. A game that was started w
 edited players offers to start again without them; they are back when it closes (edits.py).
 """
 import asyncio
-import getpass
 import hashlib
 import logging
 import logging.handlers
@@ -18,7 +17,7 @@ import time
 
 from . import windows
 from .edits import Edits
-from .friends import Friends
+from .friends import friends_file, open_friends
 from .local import start_pages
 from .net import Node
 from .server import Server
@@ -37,10 +36,6 @@ def also(host):
     """The address after this one: the connection test needs two."""
     first, _, last = host.rpartition(".")
     return f"{first}.{int(last) + 1}"
-
-
-def open_friends(folder, name=""):
-    return Friends(os.path.join(folder, "friends.json"), name or getpass.getuser())
 
 
 def data_folder(program):
@@ -80,9 +75,9 @@ async def patiently(start, seconds=20):
             await asyncio.sleep(0.5)
 
 
-async def serve(folder, ended, game=None, clean=lambda: True, restart=None, node=Node, clipboard=windows.Clipboard):
+async def serve(friends_path, ended, game=None, clean=lambda: True, restart=None, node=Node, clipboard=windows.Clipboard):
     """Until the event `ended`, which comes when the game closes."""
-    friends = open_friends(folder)
+    friends = open_friends(friends_path)
     # The game only insists on the ports of the gate and the connection test; it is told all others.
     server = Server({"listen": HERE, "public_address": HERE, "allow_local": True, "account_port": 0, "menu_port": 0},
                     StockRule(CHALLENGE), None, friends, None, clipboard(), clean)
@@ -131,7 +126,7 @@ class Helper:
         self.restarting = True
         self.system.end_program(self.pid)
 
-    async def run(self, folder, **parts):
+    async def run(self, friends_path, **parts):
         if self.edits.stock_session():
             self.edits.connect()                               # started by restart(): keep them away for this game
         else:
@@ -140,7 +135,7 @@ class Helper:
         waiting = loop.run_in_executor(None, self.system.wait_for_end, self.pid)
         waiting.add_done_callback(lambda _: ended.set())
         try:
-            await serve(folder, ended, clean=lambda: not self.edits.loaded(), restart=self.restart, **parts)
+            await serve(friends_path, ended, clean=lambda: not self.edits.loaded(), restart=self.restart, **parts)
         finally:
             await waiting                                      # also when we failed: the edited players may be away
             log.info("the game closed")
@@ -169,7 +164,7 @@ def main(program, pid):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s", handlers=[handler])
     log.info("helper for game %d", pid)
     try:
-        asyncio.run(Helper(program, pid).run(folder, game=Game(pid)))
+        asyncio.run(Helper(program, pid).run(friends_file(folder), game=Game(pid)))
         return 0
     except Exception:
         log.exception("the helper stopped")

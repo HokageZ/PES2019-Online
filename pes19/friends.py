@@ -8,13 +8,17 @@ need no code any more.
 """
 import base64
 import binascii
+import getpass
 import hashlib
 import hmac
 import json
 import os
 import re
 import secrets
+import shutil
 import threading
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 PREFIX = "PES19-"
 _CODE = re.compile(r"PES19-([A-Z2-7]{%d})(?![A-Z2-7])" % ((32 + 10 + 3) * 8 // 5))
@@ -46,6 +50,27 @@ def clean_name(name, fallback="Player"):
     """A name safe to show in the game, whatever another PC sent."""
     name = "".join(c for c in name if c.isprintable()).strip()[:MAX_NAME] if isinstance(name, str) else ""
     return name or fallback
+
+
+def my_address(key):
+    """Our own place on the friend network: the public half of the key."""
+    return Ed25519PrivateKey.from_private_bytes(key).public_key().public_bytes_raw()
+
+
+def friends_file(old_folder=""):
+    """One list per Windows user, for the game and the setup window alike, and it survives an uninstall.
+    Version 0.1 kept it in the game folder: old_folder."""
+    folder = os.environ.get("PES19_PROFILE") or os.path.join(os.environ["APPDATA"], "PES19 Online")
+    os.makedirs(folder, exist_ok=True)
+    path, old = os.path.join(folder, "friends.json"), os.path.join(old_folder, "friends.json")
+    if old_folder and os.path.exists(old) and not os.path.exists(path):
+        shutil.copyfile(old, path + ".new")
+        os.replace(path + ".new", path)
+    return path
+
+
+def open_friends(path, name=""):
+    return Friends(path, name or getpass.getuser())
 
 
 def player_id(address):
