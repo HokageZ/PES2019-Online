@@ -136,8 +136,7 @@ def install(game, name, program=None):
 def update(game, program=None):
     """Put this version in the place of an older one. False if there is none."""
     program = program or sys.executable
-    there = os.path.join(os.path.dirname(game), FOLDER, PROGRAM)
-    if not installed(game) or not windows.file_version(there) < windows.file_version(program):
+    if not installed(game) or not installed_version(game) < windows.file_version(program):
         return False
     install(game, "", program)                # keeps the name
     return True
@@ -190,6 +189,11 @@ def _folders(root):
 
 def friends_of(game):
     return open_friends(friends_file(os.path.join(os.path.dirname(game), FOLDER, "data")))
+
+
+def installed_version(game):
+    """The version in the game's folder: (0, 4, 0), or () for one before that or none."""
+    return windows.file_version(os.path.join(os.path.dirname(game), FOLDER, PROGRAM)) if game else ()
 
 
 def known_name(game=""):

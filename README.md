@@ -65,6 +65,8 @@ program once.
 <summary><b>🔄 More about updates</b></summary>
 <br>
 
+- To look for one yourself: setup program, **Options**, **Check for updates**. After an update, open the
+  setup program with `pes19-online\PES19-Online.exe` in your game folder.
 - You can switch them off: setup program, **Options**, **Automatic updates**. The setup program still
   tells you about a new version when you open it.
 - The mod only asks GitHub for the newest version, once an hour while the game is open. It sends

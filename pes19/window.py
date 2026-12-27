@@ -26,6 +26,7 @@ from .look import AMBER, BLACK, BLUE, CYAN, GREEN, GREY, INK, LILAC, NAVY, PALE,
 log = logging.getLogger("pes19")
 W, H = 1000, 620
 SHOWN = 7                         # friends on the page at once
+ROW = 55                          # the height of an option
 STATE_COLOR = {presence.OLDER: AMBER, presence.NEWER: AMBER, presence.HOSTING: GREEN, presence.ONLINE: GREEN, presence.PLAYING: AMBER, presence.OFFLINE: GREY}
 STATE_TEXT = {presence.OLDER: "THEY NEED THE UPDATE", presence.NEWER: "YOU NEED THE UPDATE", presence.HOSTING: "HOSTING  -  JOIN THEM IN THE GAME", presence.ONLINE: "ONLINE", presence.PLAYING: "PLAYING",
               presence.OFFLINE: "OFFLINE"}
@@ -197,7 +198,7 @@ class Window:
         """What every page has: title, state of the mod, tabs, and the bar with the keys."""
         self.text(48, 26, "PES 2019", 34, WHITE, "bold")
         self.text(202, 26, "ONLINE", 34, CYAN)
-        status = status or (("PES 2019 IS RUNNING", GREEN) if self.running else (f"INSTALLED  {VERSION}", GREEN))
+        status = status or (("PES 2019 IS RUNNING", GREEN) if self.running else (f"INSTALLED  {self.version()}", GREEN))
         width = 50 + self.wide(status[0], 14)
         self.panel(952 - width, 28, width, 32, BLACK, 16, 0.8)
         self.put(952 - width + 14, 38, ("dot", status[1]), lambda: look.box((self.px(12), self.px(12)), status[1], self.px(6)))
@@ -487,6 +488,10 @@ class Window:
                 self.notice("UPDATE THE MOD?", f"Another version is installed in your game. This is version {VERSION}. "
                             "Your friends and your code stay.", (("UPDATE", self.update), ("NOT NOW", None)))
 
+    def version(self):
+        """The version in the game. It may have updated itself since this program was loaded."""
+        return ".".join(map(str, setup.installed_version(self.game))) or VERSION
+
     def newer(self):
         there = os.path.join(os.path.dirname(self.game), setup.FOLDER, setup.PROGRAM)
         try:
@@ -494,7 +499,7 @@ class Window:
                 return False
         except OSError:
             return True
-        return windows.file_version(self.program) >= windows.file_version(there)         # an old setup program is no update
+        return windows.file_version(self.program) >= setup.installed_version(self.game)  # an old setup program is no update
 
     def look_for_news(self):
         try:
@@ -503,12 +508,33 @@ class Window:
         except update.ERRORS as error:
             log.info("updates: %s", error)
 
+    def check_updates(self):
+        """The player asks. The mod also looks by itself while the game is open."""
+        def look():
+            try:
+                return update.latest()
+            except update.ERRORS as error:
+                log.info("updates: %s", error)
+                raise setup.Problem("The page with the new versions does not answer. Is this PC online? Try again later.") from error
+
+        def answer(result):
+            if self.failed(result, self.options):
+                return
+            self.options()
+            if result.newer(self.version()):
+                self.news = result
+                self.tell_news()
+            else:
+                self.notice("YOU HAVE THE NEWEST VERSION", f"Version {self.version()} is in your game.", kind="done")
+        self.progress("LOOKING FOR UPDATES")
+        self.work(look, answer)
+
     def tell_news(self):
         release, self.news = self.news, None
         if self.running and self.book:
-            return self.notice("A NEW VERSION IS OUT", f"Version {release.version} is out, this is {VERSION}. " + (
+            return self.notice("A NEW VERSION IS OUT", f"Version {release.version} is out, you have {self.version()}. " + (
                 "It is installed by itself after you close the game." if self.book.updates else "Close the game, then open this program again."))
-        self.notice("A NEW VERSION IS OUT", f"Version {release.version} is out, this is {VERSION}. To play together, you and your friends "
+        self.notice("A NEW VERSION IS OUT", f"Version {release.version} is out, you have {self.version()}. To play together, you and your friends "
                     "need the same one.", (("UPDATE", self.load_update), ("NOT NOW", None)))
 
     def load_update(self):
@@ -664,6 +690,7 @@ class Window:
         self.frame()
         rows = (("YOUR NAME", self.book.name, self.rename),
                 ("AUTOMATIC UPDATES", "ON: installed after you close the game" if self.book.updates else "OFF", self.switch_updates),
+                ("CHECK FOR UPDATES", f"You have version {self.version()}", self.check_updates),
                 ("NEW FRIEND CODE", "For when strangers have your code", self.new_code),
                 ("GAME FOLDER", os.path.dirname(self.game), lambda: os.startfile(os.path.dirname(self.game))),
                 ("UNINSTALL", "Your game becomes exactly as it was", self.ask_uninstall))
@@ -671,7 +698,7 @@ class Window:
         self.panel(x, y, w, 44, NAVY, 8, corners=(True, True, False, False))
         self.text(x + 24, y + 22, "OPTIONS", 19, "#8fb6e6", "bold", "w")
         for i, (label, value, action) in enumerate(rows):
-            self.option(x, y + 44 + i * 64, w, label, value, action, i, i == len(rows) - 1)
+            self.option(x, y + 44 + i * ROW, w, label, value, action, i, i == len(rows) - 1)
         self.choose(0)
 
     def option(self, x, y, w, label, value, action, i, last):
@@ -679,10 +706,10 @@ class Window:
 
         def draw(chosen, tag):
             color = (RED if label == "UNINSTALL" else BLUE) if chosen else PAPER if i % 2 == 0 else "#dfe4e6"
-            self.panel(x, y, w, 63, color, 8 if last else 0, corners=(False, False, True, True), tag=tag)
-            self.text(x + 24, y + 32, label, 19, WHITE if chosen else INK, "bold", "w", tag=tag)
-            self.text(x + w - 24, y + 32, value, 16, WHITE if chosen else GREY, anchor="e", tag=tag)
-        self.add(x, y, w, 63, draw, action)
+            self.panel(x, y, w, ROW - 1, color, 8 if last else 0, corners=(False, False, True, True), tag=tag)
+            self.text(x + 24, y + ROW / 2, label, 19, WHITE if chosen else INK, "bold", "w", tag=tag)
+            self.text(x + w - 24, y + ROW / 2, value, 16, WHITE if chosen else GREY, anchor="e", tag=tag)
+        self.add(x, y, w, ROW - 1, draw, action)
 
     def closed_game(self):
         """These need the game closed, because its helper uses the same files."""
@@ -798,5 +825,9 @@ class Window:
 
 
 def main(game="", update=False):
-    window = Window(game or windows.find_game(os.path.dirname(sys.executable)) or windows.find_game(os.getcwd()), update_now=update)
+    game = game or windows.find_game(os.path.dirname(sys.executable)) or windows.find_game(os.getcwd())
+    if windows.FROZEN and setup.installed_version(game) > windows.file_version(sys.executable):
+        # The mod has updated itself since this file was loaded: open that one, it knows more.
+        return subprocess.Popen([os.path.join(os.path.dirname(game), setup.FOLDER, setup.PROGRAM)], env=windows._clean_start())
+    window = Window(game, update_now=update)
     window.root.mainloop()

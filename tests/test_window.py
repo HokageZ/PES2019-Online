@@ -144,8 +144,8 @@ class Pages(Driven):
         w.press()
         self.assertEqual(setup.friends_of(self.game).name, "عمر")
         before = w.code()
-        w.move(0, 1)
-        w.move(0, 1)
+        for _ in range(3):
+            w.move(0, 1)
         w.press()
         w.press()                                             # BACK is the chosen one
         self.assertEqual(w.code(), before)
@@ -159,7 +159,7 @@ class Pages(Driven):
         self.running = True
         w.look_around()
         w.show("options")
-        for row in (0, 1, 2, 4):
+        for row in (0, 1, 3, 5):
             w.choose(row)
             w.press()
             self.assertTrue(self.shown("CLOSE THE GAME FIRST"))
@@ -171,7 +171,7 @@ class Pages(Driven):
             self.install()
             w = self.open()
             w.show("options")
-            w.choose(4)
+            w.choose(5)
             w.press()
             w.press()                                         # BACK is the chosen one
             self.assertTrue(setup.installed(self.game))
@@ -188,7 +188,7 @@ class Pages(Driven):
     def test_arrow_keys_stay_in_the_row(self):
         w = self.ready()
         w.show("options")
-        w.choose(4)
+        w.choose(5)
         w.press()                                             # a tick box above two buttons
         path = []
         for step in (1, 0), (-1, 0), (0, -1), (0, 1):
@@ -251,6 +251,43 @@ class NewVersions(Driven):
         with mock.patch.object(windows, "file_version", lambda path: (0, 4, 0) if path == self.program else (0, 5, 0)):
             self.open()
         self.assertFalse(self.window.layers)
+
+    def test_check_by_hand(self):
+        w = self.open()
+        w.show("options")
+        self.assertTrue(self.shown("CHECK FOR UPDATES", f"You have version {VERSION}"))
+        for answer, told in ((update.Release(VERSION, 1, ""), "YOU HAVE THE NEWEST VERSION"), (update.Release("99.0.0", 1, ""), "A NEW VERSION IS OUT"),
+                             (OSError("no internet"), "THAT DID NOT WORK")):
+            self.latest.side_effect = [answer]
+            w.choose(2)
+            w.press()
+            self.assertTrue(self.shown("LOOKING FOR UPDATES"))
+            self.until(lambda: self.shown(told))
+            self.assertEqual((w.page, w.busy), ("options", False))
+            w.back()
+        self.assertFalse(w.layers)
+        self.running = True                                   # also while the game is open
+        self.latest.side_effect = [update.Release("99.0.0", 1, "")]
+        w.look_around()
+        w.choose(2)
+        w.press()
+        self.until(lambda: self.shown("It is installed by itself after you close the game."))
+
+    def test_shows_the_version_in_the_game(self):
+        with mock.patch.object(windows, "file_version", lambda path: (0, 9, 1) if path.endswith(setup.PROGRAM) else ()):
+            self.open()
+            self.assertTrue(self.shown("INSTALLED  0.9.1"))
+
+    def test_an_old_file_opens_the_newer_program_in_the_game(self):
+        there, started = os.path.join(self.folder, setup.FOLDER, setup.PROGRAM), []
+        versions = {there: (0, 9, 1)}
+        with mock.patch.object(windows, "FROZEN", True), mock.patch.object(windows, "file_version", lambda path: versions.get(path, (0, 4, 1))), \
+                mock.patch.object(window.subprocess, "Popen", lambda *a, **k: started.append(a[0])), mock.patch.object(window, "Window") as opened:
+            window.main(self.game)
+            self.assertEqual((started, opened.called), ([[there]], False))
+            versions[there] = (0, 4, 1)
+            window.main(self.game)
+            self.assertEqual((len(started), opened.called), (1, True))
 
     def test_can_be_switched_off(self):
         w = self.open()
