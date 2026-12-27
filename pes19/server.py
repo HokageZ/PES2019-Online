@@ -21,6 +21,7 @@ from .tunnel import HEAD, HERE, RELAY, Tunnel, port_of
 log = logging.getLogger("pes19")
 
 OK = "NOERR"
+DIFFERENT = "ERR_DIFFVERSION"      # between PCs only: matches run differently in the other's version
 OTHER = "ERR_DIFFLOBBY"           # between PCs only: the friend's game is in the other kind of lobby
 NOT_STOCK = "ERR_PARAMCHECK_FAILED"
 # All that works before login. Everything else is refused, so a feature added
@@ -83,9 +84,9 @@ PUSHED = {"CMD_WATCH_ENTRY_GAME", "CMD_WATCH_ROOMSTATE", "CMD_WATCH_DECIDE_GAMEE
 # All open its lobby list, and these are the rows in it. A list with one row is never shown: the game
 # takes that row. The game has two kinds of lobby, and Join has to lead to the one the friend is in.
 HOST, JOIN, HOST_TEAM, JOIN_TEAM = 1, 2, 3, 4
-HOST_ROW, RESTART_ROW, WHY_ROW, FRIEND_ROWS, CODE_ROW = 1, 3, 4, 10, 1000     # the game sorts by this number
-HOST_NAME, CODE_NAME, RESTART_NAME, WHY_NAME = ("HOST: COPY MY FRIEND CODE", "+ ADD FRIEND: COPIED CODE",
-                                                "RESTART WITH NORMAL PLAYERS", "WHY? ABOUT MY EDITED PLAYERS")
+HOST_ROW, RESTART_ROW, WHY_ROW, FRIEND_ROWS, CODE_ROW, SHARE_ROW = 1, 3, 4, 10, 1000, 1001     # the game sorts by this number
+FIRST_NAME, HOST_NAME, SHARE_NAME = "HOST: COPY MY FRIEND CODE", "HOST A MATCH", "+ NEW FRIEND: COPY MY CODE"
+CODE_NAME, RESTART_NAME, WHY_NAME = "+ ADD FRIEND: COPIED CODE", "RESTART WITH NORMAL PLAYERS", "WHY? ABOUT MY EDITED PLAYERS"
 
 
 def lobby_name(name, state=""):
@@ -99,8 +100,11 @@ def notice(title, sentence):
     return {"has_info": "YES", "title": title, "sentence_info": sentence, "sentence_intro": ""}
 
 
-COPIED = notice("YOUR FRIEND CODE IS COPIED", "Paste it to your friend in any chat. Then create a match room and wait for them.")
-NOT_COPIED = notice("YOUR CODE WAS NOT COPIED", "Another program is using the clipboard. Go back and choose Host again.")
+COPIED = notice("YOUR FRIEND CODE IS COPIED", "Paste it to your friend in any chat. They need it only once. "
+                "Then create a match room and wait for them.")
+HOSTING = notice("YOUR FRIENDS CAN JOIN YOU NOW", "Create a match room and wait. Friends choose Join and find you in their list, "
+                 "without a code.")
+NOT_COPIED = notice("YOUR CODE WAS NOT COPIED", "Another program is using the clipboard. Go back and try again.")
 NO_CODE = notice("NO FRIEND CODE COPIED", "Copy the code your friend sent you. Then go back and choose Join again.")
 OWN_CODE = notice("THAT IS YOUR OWN CODE", "Copy the code your friend sent you. Then go back and choose Join again.")
 AWAY = notice("YOUR FRIEND IS OFFLINE", "They are saved in your list. When they have started the game and chosen Host, go back and "
@@ -108,7 +112,11 @@ AWAY = notice("YOUR FRIEND IS OFFLINE", "They are saved in your list. When they 
 NOT_HOSTING = notice("YOUR FRIEND IS NOT HOSTING YET", "They are online. Ask them to choose Host. Then go back and choose Join again.")
 OTHER_KIND = notice("YOUR FRIEND IS READY FOR YOU", "They host the other kind of match. Go back to the Online page and choose Join "
                     "once more: now it leads to them.")
-OLD_CODE = notice("THIS CODE IS NOT VALID ANY MORE", "Ask your friend for a new one: they get it when they choose Host.")
+FRIEND_OLD = notice("YOUR FRIEND NEEDS THE UPDATE", "You have a newer version of PES 2019 Online than they do. To play together, "
+                    "both of you need the newest one.")
+WE_ARE_OLD = notice("YOU NEED THE UPDATE", "Your friend has a newer version of PES 2019 Online. Close the game and install it: "
+                    "github.com/HokageZ/pes2019-online")
+OLD_CODE = notice("THIS CODE IS NOT VALID ANY MORE", "Ask your friend for a new one. They find it behind Host.")
 FULL = notice("YOUR FRIEND'S LOBBY IS FULL", "Go back and try again later.")
 EDITED = notice("YOU HAVE EDITED PLAYERS", "Online everyone plays with the normal players. Go back and choose Restart: the game opens again "
                 "without your edits. They are kept safe and return when you close the game.")
@@ -345,7 +353,7 @@ class Server:
         away = any(s.remote for s in self._sessions)
         state = presence.PLAYING if away or room and room.playing() else presence.HOSTING if self._hosting() else presence.ONLINE
         return {"state": state, "players": len(room.members) if room else 0, "size": room.max_players if room else 0,
-                "team": state != presence.ONLINE and self.choice() == HOST_TEAM}
+                "team": state != presence.ONLINE and self.choice() == HOST_TEAM, "rules": self.presence.rules}
 
     def _friend_changed(self):
         self.join_team(self.presence.join_team())
@@ -416,12 +424,13 @@ class Server:
                          {"msgid": "STATUS", "result": "ERR_NOTREGISTERED"})
             return channel.close()
         result = "ERR_NOTREGISTERED" if not self.friends.admits(channel.peer, secret) else \
+            DIFFERENT if self.presence.version(hello) else \
             "ERR_LOBBYNOTFOUND" if not self._hosting() else \
             OTHER if (hello.get("team") is True) != self.about()["team"] else \
             "ERR_LOBBYUSERMAX" if len(self._sessions) >= self.config["max_connections"] else OK
         log.info("a friend's PC called -> %s", result)
         if result != OK:
-            channel.send({"msgid": "HELLO", "result": result, "team": self.about()["team"]})
+            channel.send({"msgid": "HELLO", "result": result, "team": self.about()["team"], "rules": self.presence.rules})
             return channel.close()
         for old in [s for s in self._sessions if s.friend == channel.peer]:
             self._drop(old)
@@ -432,7 +441,7 @@ class Server:
                           address=address(hello), place=(HOST_ROW, self.hall.blocks[0]))
         self._sessions.add(session)
         channel.on_packet = lambda packet: self._carry(packet, session)
-        channel.send({"msgid": "HELLO", "result": OK, "name": self.friends.name})
+        channel.send({"msgid": "HELLO", "result": OK, "name": self.friends.name, "rules": self.presence.rules})
         self.on_change()
         try:
             while (message := await channel.receive()) is not None:
@@ -467,6 +476,7 @@ class Server:
             if str(error) == "ERR_NOTREGISTERED":              # a wrong code, or they removed us
                 self.friends.forget(friend, block=False)
             self._enter_own(session, {"ERR_NOTREGISTERED": OLD_CODE, "ERR_LOBBYUSERMAX": FULL,
+                                      presence.OLDER: FRIEND_OLD, presence.NEWER: WE_ARE_OLD,
                                       "ERR_LOBBYNOTFOUND": NOT_HOSTING, OTHER: OTHER_KIND}.get(str(error), AWAY))
 
     def _save_copied(self):
@@ -481,9 +491,32 @@ class Server:
         listed, more = self.presence.listed(), [self._row(CODE_ROW, CODE_NAME)]
         if new and self.presence.of(new).state == presence.HOSTING:
             listed, more = [row for row in listed if row[0] == new], []          # one row: the game goes straight in
+        return self._rows(self._friend_rows(session, listed) + more)
+
+    async def _host_list(self, session):
+        """The rows behind Host: host, who is there to play with, and the code for someone new."""
+        await self.presence.refresh(2, presence.AGAIN)
+        return self._rows([self._row(HOST_ROW, HOST_NAME), *self._friend_rows(session, self.presence.listed()),
+                           self._row(SHARE_ROW, SHARE_NAME)])
+
+    def _friend_rows(self, session, listed):
         session.rows = {FRIEND_ROWS + i: friend for i, (friend, _, _) in enumerate(listed)}
-        return self._rows([self._row(FRIEND_ROWS + i, lobby_name(name, at.state + (" TEAM" if at.team else "")), at.players, at.size or 2)
-                           for i, (_, name, at) in enumerate(listed)] + more)
+        return [self._row(FRIEND_ROWS + i, lobby_name(name, at.state + (" TEAM" if at.team else "")), at.players, at.size or 2)
+                for i, (_, name, at) in enumerate(listed)]
+
+    def _host_for(self, friend):
+        """The news for who hosts by choosing a friend."""
+        name, state = self.friends.known.get(friend, "Your friend"), self.presence.of(friend).state
+        if state in (presence.OLDER, presence.NEWER):
+            return FRIEND_OLD if state == presence.OLDER else WE_ARE_OLD
+        if state == presence.HOSTING:
+            return notice("YOUR FRIEND IS HOSTING TOO", f"To play in {name}'s match, go back to the Online page and choose Join. "
+                          f"Or stay here, and {name} chooses Join.")
+        if state == presence.OFFLINE:
+            return notice("YOUR FRIEND IS OFFLINE", f"You can wait here. When {name} has started the game and chooses Join, "
+                          "you are in their list, without a code.")
+        return notice("YOUR FRIEND CAN JOIN YOU NOW", f"Create a match room and tell {name} to choose Join. You are in their list, "
+                      "without a code.")
 
     @staticmethod
     def _row(number, name, players=0, size=2):
@@ -499,13 +532,16 @@ class Server:
         except ConnectionError as error:
             log.info("%s", error)
             raise GameError("away") from error
-        channel.send({"msgid": "HELLO", "team": self.choice() == JOIN_TEAM, "name": self.friends.name, "secret": secret.hex(), "player_hash": session.hashes[0],
+        channel.send({"msgid": "HELLO", "rules": self.presence.rules, "team": self.choice() == JOIN_TEAM, "name": self.friends.name, "secret": secret.hex(), "player_hash": session.hashes[0],
                       "entry_hash": session.hashes[1], "param_check_sum": session.sums[0],
                       "entry_check_sum": session.sums[1], **private(session.address)})
         try:
             reply = await asyncio.wait_for(channel.receive(), 10)
         except asyncio.TimeoutError:
             reply = None
+        if reply and reply.get("result") != "ERR_NOTREGISTERED" and (other := self.presence.version(reply)):
+            channel.close()                                   # an older one lets us in, so it is up to us
+            raise GameError(other)
         if not reply or reply.get("result") != OK:
             channel.close()
             if reply and reply.get("result") == OTHER:
@@ -700,7 +736,9 @@ class Server:
             return self._rows([self._row(RESTART_ROW, RESTART_NAME), self._row(WHY_ROW, WHY_NAME)])
         if self.choice() in (JOIN, JOIN_TEAM):
             return {"": self._friends_list(session)}
-        return self._rows([self._row(HOST_ROW, HOST_NAME)])
+        if self.friends.known:
+            return {"": self._host_list(session)}
+        return self._rows([self._row(HOST_ROW, FIRST_NAME)])
 
     def do_get_lobbyinfo(self, session, message):
         if session.notice:
@@ -719,9 +757,14 @@ class Server:
                 friend = (read_code(self.clipboard.paste()) or (None,))[0]
             else:
                 friend = session.rows.get(lobby) if isinstance(lobby, int) else None
+                if friend and self.choice() not in (JOIN, JOIN_TEAM):
+                    self._enter_own(session, self._host_for(friend))
+                    return {"gamerelay_web_url": ""}
             if friend and friend != self.node.address:
                 return {"gamerelay_web_url": "", "": self._call(session, friend, self.friends.secret_of(friend))}
-            if lobby == HOST_ROW:
+            if lobby == HOST_ROW and self.friends.known:
+                news = HOSTING
+            elif lobby in (HOST_ROW, SHARE_ROW):
                 news = COPIED if self.clipboard.copy(self.friends.code(self.node.address)) else NOT_COPIED
             elif lobby == CODE_ROW:
                 news = OWN_CODE if friend else NO_CODE

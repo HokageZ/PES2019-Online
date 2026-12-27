@@ -29,8 +29,9 @@ The game's own **Online** page becomes three cards. Nothing else to open, nothin
 |---|---|
 | 🎮 **Inside the game** | No extra app, no VPN, no router settings, no IP addresses |
 | 🔑 **One code per friend** | It keeps working when your IP address changes. Different homes, different networks: fine |
-| 👥 **Friends list** | See who is online, hosting or playing, then join them |
+| 👥 **Friends list** | Behind **Host** and **Join** you see who is online, hosting or playing |
 | ⚽ **1 v 1 and team matches** | Team rooms let several friends play in the same match |
+| ⏩ **Fast matches** | Every online match runs at Game Speed +2, the fastest the game has, for everyone |
 | 🔒 **Fair players** | Every match uses the normal players. Your own edits are put away safely and come back |
 | ↩️ **Clean uninstall** | No file of the game is ever changed |
 
@@ -55,14 +56,15 @@ The game's own **Online** page becomes three cards. Nothing else to open, nothin
 > antivirus may ask as well.
 
 **Updating:** close the game and run the new setup program. Your friends and your code stay.
+You and your friends need the same version: if one of you has an older one, the game says so.
 
 ## 🎮 Play
 
 | | You host | Your friend joins |
 |---|---|---|
 | **1** | Start the game and open **Online** | The first time only: copy the code from the chat |
-| **2** | Choose **Create Match Room** (1 v 1) or **Team Play Lobby**. Your friend code is now copied | Start the game, open **Online**, choose **Join** |
-| **3** | New friend? Paste the code to them in any chat | Choose the friend, then the room |
+| **2** | Choose **Create Match Room** (1 v 1) or **Team Play Lobby**. You see your friends: choose **HOST A MATCH** or one of them | Start the game, open **Online**, choose **Join** |
+| **3** | New friend? Choose **+ NEW FRIEND: COPY MY CODE** and paste the code to them in any chat | Choose the friend, then the room |
 | **4** | Create a match room and wait | |
 
 When everyone is in the room, all choose *Start match*. After the match you are back in the
@@ -92,8 +94,8 @@ in a real match yet.
 
 ## 👥 Friends
 
-A code is needed once. From then on you are in each other's list: under **Join** in the game,
-and in the setup program, where you can also add and remove friends.
+A code is needed once. From then on you are in each other's list: behind **Host** and **Join** in
+the game, and in the setup program, where you can also add and remove friends.
 
 <div align="center">
 
@@ -152,6 +154,7 @@ This is a young project. Here is what has really been tried:
 | 🟡 | Team match | In the real game, two copies on one PC, up to the 80th minute and always the same picture. More players only in a simulation |
 | 🟡 | Team match with friends far away | Full speed in a simulation with up to 290 ms there and back and 3% of the packets lost. Not in the real game yet |
 | 🟡 | Two PCs on two different networks | The line itself works. A match over it has not been tried |
+| ⬜ | Online matches at Game Speed +2, friends behind Host (new in 0.3.0) | Automatic tests only, not in the real game yet |
 | ⬜ | Rematch in a team room, a player leaving in the middle | Not tried yet |
 | ⬜ | Watching a match | Not tried yet |
 

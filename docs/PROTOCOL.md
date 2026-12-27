@@ -218,6 +218,14 @@ in the last quarter of a second.
 - The add-on recognises the pressed card by its title and tells the helper through shared
   memory named `PES19-Online-<process id>`; the helper says there which lobby Join should open.
 
+## Speed of a match
+
+Game Speed is a number from 0 to 4, shown as -2 to +2. It is not in any message. At the start of a
+match the code at RVA `0x1de0b70` takes the player's own setting, but 2 (shown as 0) in every online
+mode. The add-on puts 4 there. Each game works the match out by itself, so all of them need the same:
+the helpers tell each other a number, `rules`, that goes up when matches run differently than before,
+and a PC with another number is not let in.
+
 ## Still open
 
 - `CMD_SEND_TAMPER_DATA` is not answered on purpose.

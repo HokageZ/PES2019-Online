@@ -6,7 +6,7 @@ import time
 import unittest
 from unittest import mock
 
-from pes19 import net, presence, setup, window, windows
+from pes19 import RULES, net, presence, setup, window, windows
 from pes19.friends import make_code, my_address
 
 from .test_friends import Clipboard
@@ -212,15 +212,16 @@ class Online(Driven):
         test = self
 
         class Line:
-            def __init__(self):
-                self.asked = None
+            def __init__(self, old):
+                self.asked, self.version = None, {} if old else {"rules": RULES}
 
             def send(self, message):
                 self.asked = message
 
             async def receive(self):
                 test.assertEqual(self.asked["msgid"], "STATUS")
-                return {"msgid": "STATUS", "result": "NOERR", "name": "Karim", "state": presence.HOSTING}
+                return {"msgid": "STATUS", "result": "NOERR", "name": "Karim" if self.version else "Omar",
+                        "state": presence.HOSTING, **self.version}
 
             def close(self):
                 pass
@@ -235,20 +236,21 @@ class Online(Driven):
                 pass
 
             async def dial(self, address, timeout=0):
-                if address != b"k" * 32:
+                if address == b"z" * 32:
                     raise ConnectionError("away")
-                return Line()
+                return Line(old=address == b"o" * 32)
 
             async def stop(self):
                 Node.stopped = True
         self.install()
         friends = setup.friends_of(self.game)
         friends.add(b"k" * 32, b"s" * 10)
+        friends.add(b"o" * 32, b"s" * 10)
         friends.add(b"z" * 32, b"s" * 10)
         with mock.patch.object(net, "Node", Node):
             w = self.open(watch=True)
             w.show("friends")
-            self.until(lambda: self.shown("Karim", "HOSTING  -", "OFFLINE", "1 ONLINE"))
+            self.until(lambda: self.shown("Karim", "HOSTING  -", "Omar", "THEY NEED THE UPDATE", "OFFLINE", "2 ONLINE"))
             self.running = True                               # the game's own helper takes over
             w.look_around()
             self.assertTrue(Node.stopped)

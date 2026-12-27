@@ -79,6 +79,13 @@ static bool let_people_watch() {
     return true;
 }
 
+// How fast matches run: the game has five levels, 0 to 4, shown as -2 to +2. At the start of a match it
+// takes the player's own, but 2 in every online mode. We make that 4. Each PC works the match out by
+// itself, so all players need the same: without this change the Online page does not change either.
+enum : DWORD { kOnlineSpeed = 0x1de0bac };
+static const BYTE kSpeedCode[] = {0x84, 0xc0, 0x8b, 0xd3, 0xb9, 2, 0, 0, 0, 0x0f, 0x45, 0xd1};     // online ? 2 : own
+static const BYTE kFastest = 4;
+
 // False while the game has not built its table yet.
 static bool change_online_page() {
     static const char* const events[] = {"myclub", "compeonline", "rankmatch", "online_coop", "quick", "freelobby", "multilobby"};
@@ -89,6 +96,9 @@ static bool change_online_page() {
     auto press = reinterpret_cast<BYTE**>(game() + kPress);
     if (copy[-1] != 0xbd || *copy != 7 || told[-1] != 0x45 || *told != 7 || *press != game() + kPressCode) return false;
     if (tiles[5].mode != kFriendlyLobby || tiles[6].mode != kTeamLobby) return false;
+    BYTE* speed = game() + kOnlineSpeed;
+    if (memcmp(speed, kSpeedCode, sizeof kSpeedCode)) return false;
+    put(speed + 5, kFastest);
 
     std::swap(tiles[0], tiles[5]);
     std::swap(tiles[1], tiles[6]);

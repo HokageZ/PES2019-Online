@@ -24,8 +24,8 @@ from .look import AMBER, BLACK, BLUE, CYAN, GREEN, GREY, INK, LILAC, NAVY, PALE,
 log = logging.getLogger("pes19")
 W, H = 1000, 620
 SHOWN = 7                         # friends on the page at once
-STATE_COLOR = {presence.HOSTING: GREEN, presence.ONLINE: GREEN, presence.PLAYING: AMBER, presence.OFFLINE: GREY}
-STATE_TEXT = {presence.HOSTING: "HOSTING  -  JOIN THEM IN THE GAME", presence.ONLINE: "ONLINE", presence.PLAYING: "PLAYING",
+STATE_COLOR = {presence.OLDER: AMBER, presence.NEWER: AMBER, presence.HOSTING: GREEN, presence.ONLINE: GREEN, presence.PLAYING: AMBER, presence.OFFLINE: GREY}
+STATE_TEXT = {presence.OLDER: "THEY NEED THE UPDATE", presence.NEWER: "YOU NEED THE UPDATE", presence.HOSTING: "HOSTING  -  JOIN THEM IN THE GAME", presence.ONLINE: "ONLINE", presence.PLAYING: "PLAYING",
               presence.OFFLINE: "OFFLINE"}
 
 

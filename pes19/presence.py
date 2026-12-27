@@ -4,9 +4,12 @@ import logging
 import time
 from dataclasses import dataclass, field
 
+from . import RULES
+
 log = logging.getLogger("pes19")
 OFFLINE, ONLINE, HOSTING, PLAYING = "OFFLINE", "ONLINE", "HOSTING", "PLAYING"
-ORDER = HOSTING, ONLINE, PLAYING, OFFLINE         # as in the list: first those you can join
+OLDER, NEWER = "NEEDS UPDATE", "YOU NEED UPDATE"  # online with a version that can't play ours
+ORDER = HOSTING, ONLINE, PLAYING, OLDER, NEWER, OFFLINE       # as in the list: first those you can join
 FRESH, AGAIN = 10, 25                             # seconds an answer counts as current; seconds between rounds
 
 
@@ -25,7 +28,7 @@ def number(value, most=99):
 
 class Presence:
     def __init__(self, friends, dial, on_change=lambda: None):
-        self.friends, self.dial, self.on_change = friends, dial, on_change
+        self.friends, self.dial, self.on_change, self.rules = friends, dial, on_change, RULES
         self.states, self._asking = {}, {}
 
     def of(self, address):
@@ -35,6 +38,11 @@ class Presence:
         """[(address, name, State)], first those you can join."""
         rows = [(a, name, self.of(a)) for a, name in self.friends.known.items()]
         return sorted(rows, key=lambda row: (ORDER.index(row[2].state), row[1].casefold()))
+
+    def version(self, message):
+        """Can the PC that sent this play with us? None if so, or OLDER or NEWER. Up to 0.2.0 they did not say."""
+        theirs = number(message.get("rules")) or 1
+        return None if theirs == self.rules else OLDER if theirs < self.rules else NEWER
 
     def join_team(self):
         """Is there nobody to join but friends with a team room?"""
@@ -56,6 +64,8 @@ class Presence:
                 self.friends.remember(address, reply.get("name"))
                 state = State(reply.get("state") if reply.get("state") in ORDER else ONLINE,
                               number(reply.get("players")), number(reply.get("size")), reply.get("team") is True)
+                if other := self.version(reply):
+                    state = State(other)
         except (ConnectionError, TimeoutError):
             pass
         state.when = time.monotonic()
