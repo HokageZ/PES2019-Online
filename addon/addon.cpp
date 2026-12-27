@@ -19,6 +19,7 @@ extern "C" { FARPROC g_real[sizeof(kNames) / sizeof(kNames[0])]; }
 
 static HMODULE g_self;
 static std::wstring g_folder;                      // <game>\pes19-online
+static bool g_offline;                             // chosen in the setup program: play without the online part
 static CRITICAL_SECTION g_log_lock;
 
 static void say(const char* format, ...) {
@@ -51,6 +52,11 @@ static bool is_ours(const char* name) {
 
 static int WSAAPI my_getaddrinfo(PCSTR name, PCSTR service, const ADDRINFOA* hints, PADDRINFOA* found) {
     bool ours = is_ours(name);
+    if (ours && g_offline) {                       // nobody there, known at once: the game goes on without
+        say("offline: no server for the game");
+        WSASetLastError(WSAHOST_NOT_FOUND);
+        return EAI_NONAME;
+    }
     int result = getaddrinfo(ours ? kHere : name, service, hints, found);
     say("getaddrinfo %s port %s (family %d, type %d, flags %x) -> %s %d", name ? name : "-", service ? service : "-",
         hints ? hints->ai_family : -1, hints ? hints->ai_socktype : -1, hints ? hints->ai_flags : 0, ours ? "here" : "dns", result);
@@ -59,6 +65,10 @@ static int WSAAPI my_getaddrinfo(PCSTR name, PCSTR service, const ADDRINFOA* hin
 
 static hostent* WSAAPI my_gethostbyname(const char* name) {
     bool ours = is_ours(name);
+    if (ours && g_offline) {
+        WSASetLastError(WSAHOST_NOT_FOUND);
+        return nullptr;
+    }
 #pragma warning(suppress : 4996)
     hostent* result = gethostbyname(ours ? kHere : name);
     say("gethostbyname %s -> %s %s", name ? name : "-", ours ? "here" : "dns", result ? "found" : "none");
@@ -216,8 +226,9 @@ static int supply_bind(void* mine) {
 
 static int hook_network() {
 #pragma warning(suppress : 4996)
-    return supply_bind(my_bind) + swap_pointers(getaddrinfo, my_getaddrinfo) + swap_pointers(gethostbyname, my_gethostbyname) +
-           swap_pointers(connect, my_connect) + swap_pointers(getsockname, my_getsockname) +
+    int names = swap_pointers(getaddrinfo, my_getaddrinfo) + swap_pointers(gethostbyname, my_gethostbyname);
+    if (g_offline) return names;
+    return names + supply_bind(my_bind) + swap_pointers(connect, my_connect) + swap_pointers(getsockname, my_getsockname) +
            swap_pointers(closesocket, my_closesocket);
 }
 
@@ -256,7 +267,8 @@ static LONG CALLBACK on_exception(EXCEPTION_POINTERS* info) {
 
 // --- the helper ---------------------------------------------------------------
 
-// It runs this PC's own server and the line to friends, and ends when the game does.
+// It runs this PC's own server and the line to friends, and ends when the game does. Offline it does neither, but
+// still looks after edited players that a crash left away, and after updates.
 static void start_helper() {
     DWORD me = GetCurrentProcessId();
     char name[40];
@@ -266,7 +278,7 @@ static void start_helper() {
     static LONG nowhere[2];
     if (!g_choice) g_choice = nowhere;
     g_join_team = g_choice + 1;
-    std::wstring program = g_folder + L"\\PES19-Online.exe", command = L"\"" + program + L"\" --helper " + std::to_wstring(me);
+    std::wstring program = g_folder + L"\\PES19-Online.exe", command = L"\"" + program + L"\" --helper " + std::to_wstring(me) + (g_offline ? L" offline" : L"");
     STARTUPINFOW how{sizeof how};
     PROCESS_INFORMATION made{};
     if (CreateProcessW(program.c_str(), &command[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, g_folder.c_str(), &how, &made)) {
@@ -276,20 +288,49 @@ static void start_helper() {
     } else say("the helper did not start (%lu)", GetLastError());
 }
 
+// --- how fast online matches really run, for the log ----------------------------
+
+enum : DWORD { kGame = 0x308bf28, kSteps = 0x34, kMatch = 0x2f1d0b0, kOnlineMatch = 0x278fbd8 };
+
+template <class T> static bool look(const void* at, T& value) {       // the match may be gone the next moment
+    return at && ReadProcessMemory(GetCurrentProcess(), at, &value, sizeof value, nullptr);
+}
+
+// Once a second. A line for each minute of an online match, and one at its end.
+static void note_speed() {
+    static int seconds, slower;
+    static DWORD lowest;
+    BYTE *match = nullptr, *kind = nullptr, *main = nullptr;
+    DWORD steps = 0;
+    bool online = look(game() + kMatch, match) && look(match, kind) && kind == game() + kOnlineMatch &&
+                  look(game() + kGame, main) && main && look(main + kSteps, steps);
+    if (online) {
+        lowest = seconds++ ? min(lowest, steps) : steps;
+        slower += steps < kFastest;
+    }
+    if (seconds < 60 && (online || !seconds)) return;
+    say("online match: %d of %d seconds at +2 (%lu steps a second), the slowest had %lu", seconds - slower, seconds,
+        static_cast<DWORD>(kFastest), lowest);
+    seconds = slower = 0;
+}
+
 static DWORD WINAPI work(void*) {
     say("add-on loaded in process %lu", GetCurrentProcessId());
     start_helper();
-    bool menu = !right_version();
-    if (menu) say("this is another version of the game; the Online page stays as it is");
-    for (int i = 0; i < 600; i++) {                // the program may still be unpacking itself
-        if (!menu && (menu = change_online_page())) {
-            say("the Online page now has Host, Team and Join; online matches run at +2");
-            say(let_people_watch() ? "whoever picks no side watches" : "watching is not possible");
-        }
-        if (int n = hook_network()) say("network functions hooked: %d", n);
+    bool known = right_version(), menu = !known || g_offline;
+    if (g_offline) say("offline mode: the game runs as if the mod were not there");
+    else if (!known) say("this is another version of the game; the Online page stays as it is");
+    for (int i = 0;; i++) {
+        if (i < 600) {                             // the program may still be unpacking itself
+            if (!menu && (menu = change_online_page())) {
+                say("the Online page now has Host, Team and Join; online matches run at +2");
+                say(let_people_watch() ? "whoever picks no side watches" : "watching is not possible");
+            }
+            if (int n = hook_network()) say("network functions hooked: %d", n);
+        } else if (!known || g_offline) return 0;
         Sleep(i < 100 ? 100 : 1000);
+        if (i >= 100 && known && !g_offline) note_speed();
     }
-    return 0;
 }
 
 BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, void*) {
@@ -309,6 +350,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, void*) {
     GetModuleFileNameW(nullptr, path, _countof(path));
     const wchar_t* exe = wcsrchr(path, L'\\');
     if (exe && !_wcsicmp(exe + 1, L"PES2019.exe")) {   // Settings.exe and others only get the pass-through
+        g_offline = GetFileAttributesW((g_folder + L"\\data\\offline").c_str()) != INVALID_FILE_ATTRIBUTES;
         AddVectoredExceptionHandler(0, on_exception);
         swap_export(GetModuleHandleW(L"ws2_32.dll"), "getaddrinfo", my_getaddrinfo);
         hook_network();

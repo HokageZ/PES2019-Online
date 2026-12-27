@@ -855,7 +855,11 @@ class Server:
 
     def do_set_gameenv(self, session, message):
         room = self._owned(session)
-        room.set_env(message.get("game_env"))
+        try:
+            room.set_env(message.get("game_env"))
+        except GameError:
+            log.warning("match settings refused: %s", str(message.get("game_env"))[:400])
+            raise
         self._room_changed(room)
         for other in self._in_room(room):
             self._push(other, "CMD_WATCH_DECIDE_GAMEENV", {"game_env": room.env})

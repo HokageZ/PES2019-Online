@@ -8,9 +8,9 @@ import sys
 def main():
     args = sys.argv[1:]
     program = sys.executable if getattr(sys, "frozen", False) else os.path.abspath(sys.argv[0])
-    if args[:1] == ["--helper"] and len(args) == 2 and args[1].isdigit():
+    if args[:1] == ["--helper"] and args[2:] in ([], ["offline"]) and args[1:] and args[1].isdigit():
         from pes19 import helper
-        return helper.main(program, int(args[1]))
+        return helper.main(program, int(args[1]), args[2:] == ["offline"])
     if args == ["--guard-edits"]:
         from pes19.edits import Edits
         data = os.path.join(os.path.dirname(program), "data")

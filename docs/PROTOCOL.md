@@ -220,11 +220,27 @@ in the last quarter of a second.
 
 ## Speed of a match
 
-Game Speed is a number from 0 to 4, shown as -2 to +2. It is not in any message. At the start of a
-match the code at RVA `0x1de0b70` takes the player's own setting, but 2 (shown as 0) in every online
-mode. The add-on puts 4 there. Each game works the match out by itself, so all of them need the same:
-the helpers tell each other a number, `rules`, that goes up when matches run differently than before,
-and a PC with another number is not let in.
+Game Speed is a number from 0 to 4, shown as -2 to +2. It is not in any message. The game turns it into
+steps of the match a second, `54 + 3 * (number - 2)`: 48, 51, 54, 57 or 60 (`0x8f28390`). The main loop
+reads that from `+0x34` of the object at `0x308bf28` (`0xd0ae1b0` writes it).
+
+At the start of a match the code at RVA `0x1de0b70` takes the player's own setting, but 2 in every online
+mode. That alone does not decide it: an online match (`match::Online`, functions table at `0x278fbd8`) sets
+the speed again after every step. Function 60 (`0x1153d4b0`) sets 54. Function 59 (`0x1153e030`) sets a part
+of 54 while the other PC is behind. `0x10d140b2` sets 54 after a scene. The add-on puts 60 in all of them.
+
+The number 54 itself (`0x2f7e730`) must stay: more than a thousand places in the match count with it.
+
+Each game works the match out by itself, so all of them need the same speed: the helpers tell each other a
+number, `rules`, that goes up when matches run differently than before, and a PC with another number is not
+let in. For each minute of an online match the add-on writes to `addon.log` how long it ran at 60.
+
+## Without the online part
+
+While `pes19-online\data\offline` exists, the add-on leaves the Online page and the speed alone and answers
+the game's questions for its servers with "no such host". The game shows one message (`FDDN580`) and goes
+on to its menu, as it does without the mod. The helper is started with `offline` as its last word: no
+server and no line to friends, but it still brings back edited players and installs updates.
 
 ## Still open
 

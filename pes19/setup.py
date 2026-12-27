@@ -23,10 +23,11 @@ from .friends import friends_file, open_friends
 log = logging.getLogger("pes19")
 FOLDER, PROGRAM, ADDON = "pes19-online", "PES19-Online.exe", "winhttp.dll"
 AT_WORK = "PES19-Online-setup"     # this name exists while files are put in place or removed: helpers make room
+OFFLINE = "offline"                # in the data folder: while this file exists, the game starts without the online part
 UPDATES = "update"                 # in the data folder: a version that waits for the game to close
 OURS = b"PES19-Online-%lu"         # only our add-on has this inside
 GAME_VERSION = 0x5BAD5408          # 1.02.00, see addon/menu.h
-OUR_DATA = ("friends.json", "friends.json.new", "helper.log", "helper.log.1", "addon.log", "edits.log", "update.log",
+OUR_DATA = ("friends.json", "friends.json.new", "helper.log", "helper.log.1", "addon.log", "edits.log", "update.log", OFFLINE,
             "launcher.log", "launcher.url", "settings.json", "stock.json")       # the last four: from the first test version
 
 
@@ -189,6 +190,21 @@ def _folders(root):
 
 def friends_of(game):
     return open_friends(friends_file(os.path.join(os.path.dirname(game), FOLDER, "data")))
+
+
+def offline(game):
+    """Does the game start without the online part? The add-on looks for the same file (addon.cpp)."""
+    return os.path.exists(os.path.join(os.path.dirname(game), FOLDER, "data", OFFLINE))
+
+
+def play_offline(game, yes):
+    """From the next start of the game on. Raises OSError where Windows does not let us write."""
+    path = os.path.join(os.path.dirname(game), FOLDER, "data", OFFLINE)
+    if yes:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("While this file is here, PES 2019 starts without the online part. The setup program makes and removes it.\n")
+    else:
+        _remove(path)
 
 
 def installed_version(game):

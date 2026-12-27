@@ -57,6 +57,16 @@ class Clipboard:
         return ""
 
 
+class Command(unittest.TestCase):
+    def test_what_the_add_on_asks_for(self):
+        """See start_helper in addon.cpp."""
+        from pes19 import __main__ as program
+        for given, wanted in ((["77"], (77, False)), (["77", "offline"], (77, True))):
+            with mock.patch("sys.argv", ["x", "--helper", *given]), mock.patch.object(helper, "main", return_value=5) as called:
+                self.assertEqual(program.main(), 5)
+            self.assertEqual(called.call_args.args[1:], wanted)
+
+
 class HelperCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -75,9 +85,9 @@ class HelperCase(unittest.IsolatedAsyncioTestCase):
         with open(self.save, "wb") as f:
             f.write(MINE)
 
-    def start(self):
+    def start(self, offline=False):
         self.system.open_game()
-        self.helper = helper.Helper(r"C:\game\pes19-online\PES19-Online.exe", 1, Edits("x", self.system), self.system)
+        self.helper = helper.Helper(r"C:\game\pes19-online\PES19-Online.exe", 1, Edits("x", self.system), self.system, offline=offline)
         return asyncio.create_task(self.helper.run(os.path.join(self.data, "friends.json"), node=Node, clipboard=Clipboard))
 
     async def online(self):
@@ -151,6 +161,21 @@ class HelperCase(unittest.IsolatedAsyncioTestCase):
         self.system.end_program(1)
         await asyncio.wait_for(task, 15)
         self.assertTrue(self.mine(self.save))
+
+    async def test_offline_mode_only_looks_after_the_edits(self):
+        """No server for the game, nobody can join, but what a crash left away returns."""
+        os.makedirs(os.path.dirname(self.aside))
+        with open(self.aside, "wb") as f:
+            f.write(MINE)
+        with mock.patch.object(helper, "serve", side_effect=AssertionError("went online")):
+            task = self.start(offline=True)
+            await asyncio.sleep(0.3)
+            self.assertFalse(task.done())
+            self.assertTrue(self.mine(self.aside))
+            self.system.end_program(1)
+            await asyncio.wait_for(task, 15)
+        self.assertTrue(self.mine(self.save))
+        self.assertEqual(self.system.started, [])
 
     async def test_a_helper_that_fails_still_brings_them_back(self):
         os.makedirs(os.path.dirname(self.aside))

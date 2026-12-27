@@ -190,7 +190,8 @@ class Lobby(ServerCase):
         for bad in ({"name": ""}, {"name": "a" * 33}, {"name": "a\nb"}, {"name": 5}, {"max_players": 99},
                     {"max_players": "2"}, {"password": "x" * 33}):
             await self.fails("ERR_INVALIDARG", cem, "CMD_CREATEJOIN_ROOM", **{"name": "ok", "max_players": 2, **bad})
-        for bad in ("x", {"gametime": 999}, {"injury": 5}, {"exGame": "x" * 50}, {"ball_type": True}):
+        await self.ok(ana, "CMD_SET_GAMEENV", game_env={"ball_type": 300, "substitution": 255})
+        for bad in ("x", {"gametime": 999}, {"ball_type": -1}, {"injury": 5}, {"exGame": "x" * 50}, {"ball_type": True}):
             await self.fails("ERR_INVALIDARG", ana, "CMD_SET_GAMEENV", game_env=bad)
         await self.fails("ERR_INVALIDARG", ana, "CMD_SEND_TEXTCHAT", channel="ROOM", statement="x" * 201)
 

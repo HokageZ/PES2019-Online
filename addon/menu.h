@@ -33,7 +33,7 @@ static bool same(const GameText& text, const char* wanted) {
     return text.length == strlen(wanted) && text.room == 15 && !memcmp(text.here, wanted, text.length);
 }
 
-template <class T> static void put(void* at, T value) {
+template <class T> static void put(void* at, const T& value) {
     DWORD old;
     if (!VirtualProtect(at, sizeof value, PAGE_EXECUTE_READWRITE, &old)) return;
     memcpy(at, &value, sizeof value);
@@ -79,12 +79,29 @@ static bool let_people_watch() {
     return true;
 }
 
-// How fast matches run: the game has five levels, 0 to 4, shown as -2 to +2. At the start of a match it
-// takes the player's own, but 2 in every online mode. We make that 4. Each PC works the match out by
-// itself, so all players need the same: without this change the Online page does not change either.
-enum : DWORD { kOnlineSpeed = 0x1de0bac };
-static const BYTE kSpeedCode[] = {0x84, 0xc0, 0x8b, 0xd3, 0xb9, 2, 0, 0, 0, 0x0f, 0x45, 0xd1};     // online ? 2 : own
-static const BYTE kFastest = 4;
+// How fast matches run: the game has five levels, 0 to 4, shown as -2 to +2. They mean 48, 51, 54, 57 and 60
+// steps of the match a second. Offline it takes the player's own level. An online match takes 2 at its start, and
+// then puts itself back to 54 after every step, or to a part of it while the other PC is behind. We make all of
+// that +2. Each PC works the match out by itself, so all players need the same: if one place looks different from
+// what we know, the Online page does not change either.
+enum : DWORD { kFastest = 60 };
+struct Change { DWORD at; BYTE before[5], after[5]; };
+static const Change kSpeed[] = {
+    {0x1de0bb0, {0xb9, 2, 0, 0, 0}, {0xb9, 4, 0, 0, 0}},                       // the start: the level
+    {0x1153d4cb, {0xe8, 0xc0, 0x31, 0x75, 0xf0}, {0xb8, kFastest, 0, 0, 0}},   // each step: "ask for the usual number"
+    {0x1153e06d, {0xe8, 0x1e, 0x26, 0x75, 0xf0}, {0xb8, kFastest, 0, 0, 0}},   // the same, before it takes a part of it
+    {0x10d140b2, {0xe8, 0xd9, 0xc5, 0xf7, 0xf0}, {0xb8, kFastest, 0, 0, 0}},   // after a scene, such as the line-ups
+};
+
+static bool speed_is_known() {
+    for (auto& c : kSpeed)
+        if (memcmp(game() + c.at, c.before, sizeof c.before)) return false;
+    return true;
+}
+
+static void speed_up() {
+    for (auto& c : kSpeed) put(game() + c.at, c.after);
+}
 
 // False while the game has not built its table yet.
 static bool change_online_page() {
@@ -96,9 +113,8 @@ static bool change_online_page() {
     auto press = reinterpret_cast<BYTE**>(game() + kPress);
     if (copy[-1] != 0xbd || *copy != 7 || told[-1] != 0x45 || *told != 7 || *press != game() + kPressCode) return false;
     if (tiles[5].mode != kFriendlyLobby || tiles[6].mode != kTeamLobby) return false;
-    BYTE* speed = game() + kOnlineSpeed;
-    if (memcmp(speed, kSpeedCode, sizeof kSpeedCode)) return false;
-    put(speed + 5, kFastest);
+    if (!speed_is_known()) return false;
+    speed_up();
 
     std::swap(tiles[0], tiles[5]);
     std::swap(tiles[1], tiles[6]);

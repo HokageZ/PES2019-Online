@@ -3,6 +3,9 @@
 This PC's own server for the game, the pages and connection test the game needs before
 it goes online, and the line to friends. Everything the player sees is in the game.
 
+In offline mode, which is switched on in the setup program, there is no server and no line
+to friends. Then it only waits for the end of the game, for the edited players and updates.
+
 Online matches need the players the game shipped with. A game that was started with
 edited players offers to start again without them; they are back when it closes (edits.py).
 """
@@ -130,8 +133,8 @@ async def serve(friends_path, ended, game=None, clean=lambda: True, restart=None
 
 
 class Helper:
-    def __init__(self, program, pid, edits=None, system=windows, updater=None):
-        self.program, self.pid, self.system, self.updater = program, pid, system, updater
+    def __init__(self, program, pid, edits=None, system=windows, updater=None, offline=False):
+        self.program, self.pid, self.system, self.updater, self.offline = program, pid, system, updater, offline
         self.game = os.path.join(os.path.dirname(os.path.dirname(program)), windows.GAME_EXE)
         self.edits = edits or Edits(program, system)
         self.restarting = False
@@ -157,6 +160,9 @@ class Helper:
         if self.updater:
             self.updater.start()
         try:
+            if self.offline:
+                log.info("offline mode")
+                return await ended.wait()
             await serve(friends_path, ended, clean=lambda: not self.edits.loaded(), restart=self.restart, updater=self.updater, **parts)
         finally:
             await waiting                                      # also when we failed: the edited players may be away
@@ -199,7 +205,7 @@ def updates(program, folder, friends_path):
     return Updater(os.path.join(folder, UPDATES)) if windows.FROZEN and beside and open_friends(friends_path).updates else None
 
 
-def main(program, pid):
+def main(program, pid, offline=False):
     folder = data_folder(program)
     handler = logging.handlers.RotatingFileHandler(os.path.join(folder, "helper.log"), maxBytes=1 << 20, backupCount=1,
                                                    encoding="utf-8")
@@ -207,7 +213,7 @@ def main(program, pid):
     log.info("helper for game %d", pid)
     try:
         friends = friends_file(folder)
-        asyncio.run(Helper(program, pid, updater=updates(program, folder, friends)).run(friends, game=Game(pid)))
+        asyncio.run(Helper(program, pid, updater=updates(program, folder, friends), offline=offline).run(friends, game=Game(pid)))
         return 0
     except Exception:
         log.exception("the helper stopped")

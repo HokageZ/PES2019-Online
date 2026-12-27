@@ -16,6 +16,7 @@ WATCHING = -1        # the game takes every number from 0 for a player who is re
 # What the game itself sends for a new room nobody changed the settings of.
 DEFAULT_ENV = {"cpuLevel": "HARDEST", "gametime": 10, "injury": "YES", "ball_type": 20,
                "exGame": "NO", "pkOnOff": "NO", "substitution": 3, "limitTime": "MIDDLE"}
+MOST_ENV = {"ball_type": 0xFFFF, "substitution": 255}         # 120 for the others; the game has balls with high numbers
 # Choices made when creating a room. We only pass them on to the room list.
 OPTIONS = {"is_invite_limit": "NO", "vs_com": "PL_VS_PL", "is_anyplayers": "NO", "is_select_gk": "NO",
            "auto_start_num": 0, "game_rating_limit": "NONE"}
@@ -112,7 +113,7 @@ class Room:
         for key, default in DEFAULT_ENV.items():
             value = env.get(key, self.env[key])
             if isinstance(default, int):
-                if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 120:
+                if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MOST_ENV.get(key, 120):
                     raise GameError("ERR_INVALIDARG")
             else:
                 text(value, 16)

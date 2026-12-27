@@ -198,7 +198,8 @@ class Window:
         """What every page has: title, state of the mod, tabs, and the bar with the keys."""
         self.text(48, 26, "PES 2019", 34, WHITE, "bold")
         self.text(202, 26, "ONLINE", 34, CYAN)
-        status = status or (("PES 2019 IS RUNNING", GREEN) if self.running else (f"INSTALLED  {self.version()}", GREEN))
+        status = status or (("PES 2019 IS RUNNING", GREEN) if self.running else ("OFFLINE MODE", AMBER) if setup.offline(self.game) else
+                            (f"INSTALLED  {self.version()}", GREEN))
         width = 50 + self.wide(status[0], 14)
         self.panel(952 - width, 28, width, 32, BLACK, 16, 0.8)
         self.put(952 - width + 14, 38, ("dot", status[1]), lambda: look.box((self.px(12), self.px(12)), status[1], self.px(6)))
@@ -569,15 +570,20 @@ class Window:
         self.page = "home"
         self.clear()
         self.frame()
-        cards = (("play", "START THE GAME", "Then open the Online page to host a match, host a team match or join a friend.", self.start_game),
+        offline = setup.offline(self.game)
+        start = "Offline mode is on: the game starts faster, without the online part." if offline else \
+            "Then open the Online page to host a match, host a team match or join a friend."
+        cards = (("play", "START THE GAME", start, self.start_game),
                  ("code", "COPY MY FRIEND CODE", "Send it to your friends in any chat. It never changes.", self.copy_code),
                  ("add", "ADD A FRIEND", "Copy the code your friend sent you, then press here.", self.add_friend))
         for i, (kind, title, what, action) in enumerate(cards):
-            self.card(65 + i * 300, 146, kind, title, what, action)
+            self.card(65 + i * 300, 142, kind, title, what, action)
+        self.switch(65, 502, 870, "OFFLINE MODE", offline, "The game starts faster, without the online part" if offline else
+                    "Switch on when you want to play alone", self.switch_offline)
         self.choose(0)
 
     def card(self, x, y, kind, title, what, action):
-        w, h, edge = 270, 396, 16
+        w, h, edge = 270, 344, 16
 
         def draw(chosen, tag):
             self.put(x - edge, y - edge, ("card", kind, chosen),
@@ -587,6 +593,36 @@ class Window:
                                     fill="#5aa8f7" if chosen else "#cdd4d8", tags=tag)
             self.text(x + w / 2, y + h * 0.5 + 86, what, 16, WHITE if chosen else GREY, anchor="n", width=w - 40, tag=tag, justify="center")
         self.add(x, y, w, h, draw, action)
+
+    def switch(self, x, y, w, label, on, what, action):
+        """A row with a knob that is left or right."""
+        h = 52
+
+        def draw(chosen, tag):
+            self.panel(x, y, w, h, BLUE if chosen else PAPER, 12, tag=tag)
+            self.text(x + 24, y + h / 2, label, 19, WHITE if chosen else INK, "bold", "w", tag=tag)
+            self.text(x + w - 142, y + h / 2, what, 16, WHITE if chosen else GREY, anchor="e", tag=tag)
+            self.text(x + w - 92, y + h / 2, "ON" if on else "OFF", 16, WHITE if chosen else INK, "bold", "center", tag=tag)
+            self.panel(x + w - 70, y + 14, 48, 24, AMBER if on else "#9aa4a8", 12, tag=tag)
+            self.panel(x + w - (44 if on else 67), y + 17, 19, 18, WHITE, 9, tag=tag)
+        self.add(x, y, w, h, draw, action)
+
+    def switch_offline(self):
+        if self.newer():                                      # the add-on in the game may not know this yet
+            return self.notice("UPDATE THE MOD FIRST", "The version in your game can't do this yet.", (("UPDATE", self.update), ("BACK", None)))
+        on = not setup.offline(self.game)
+        try:
+            setup.play_offline(self.game, on)
+        except OSError as error:
+            log.warning("offline mode: %s", error)
+            return self.notice("NOT CHANGED", "Windows does not let this program write into your game folder. Start it as administrator.")
+        self.home()
+        self.choose(3)
+        if self.running:
+            self.notice("OFFLINE MODE IS " + ("ON" if on else "OFF"), "The game is open now. This counts from the next time you start it.")
+        elif on:
+            self.notice("OFFLINE MODE IS ON", "The game does not connect any more, so you don't wait for it. It shows one message about the network "
+                        "when it starts: press OK.\n\nYour friends can't join you until you switch this off again.", kind="done")
 
     def start_game(self):
         if self.running:

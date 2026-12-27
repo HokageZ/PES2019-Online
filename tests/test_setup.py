@@ -75,6 +75,12 @@ class Setup(StandIn):
         self.assertEqual({k for k in after if k not in self.before},
                          {"winhttp.dll", "pes19-online", "pes19-online\\data", "pes19-online\\PES19-Online.exe"})
         self.assertTrue(setup.installed(self.game))
+        self.assertFalse(setup.offline(self.game))
+        for on in True, True, False, False, True:
+            setup.play_offline(self.game, on)
+            self.assertEqual(setup.offline(self.game), on)
+        self.install()                                        # an update leaves the choice alone
+        self.assertTrue(setup.offline(self.game))
         for name in ("helper.log", "helper.log.1", "addon.log", "edits.log"):
             self.write(os.path.join(self.folder, "pes19-online", "data", name), b"log")
         self.assertEqual(setup.uninstall(self.game), "")

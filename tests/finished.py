@@ -72,9 +72,22 @@ def main(program):
             assert after[os.path.join("pes19-online", "PES19-Online.exe")] == f.read()
         print("installed")
 
+        log = os.path.join(home, "data", "helper.log")
+        playing = subprocess.Popen(IDLE)                  # in offline mode: nothing for friends, and it still ends with the game
+        helper = subprocess.Popen([os.path.join(home, "PES19-Online.exe"), "--helper", str(playing.pid), "offline"], env=env)
+        end = time.monotonic() + 60
+        while time.monotonic() < end and not (os.path.exists(log) and b"offline mode" in open(log, "rb").read()):
+            time.sleep(0.2)
+        playing.kill()
+        assert helper.wait(30) == 0
+        with open(log, encoding="utf-8") as f:
+            text = f.read()
+        assert "offline mode" in text and "INFO    ready" not in text, text
+        print("helper ran in offline mode")
+
         playing = subprocess.Popen(IDLE)                  # the helper lives as long as the game
         helper = subprocess.Popen([os.path.join(home, "PES19-Online.exe"), "--helper", str(playing.pid)], env=env)
-        log, text, end = os.path.join(home, "data", "helper.log"), "", time.monotonic() + 60
+        text, end = "", time.monotonic() + 60
         while "is ready" not in text and helper.poll() is None and time.monotonic() < end:
             time.sleep(0.5)
             if os.path.exists(log):

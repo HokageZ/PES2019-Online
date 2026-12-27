@@ -34,6 +34,7 @@ The game's own **Online** page becomes three cards. Nothing else to open, nothin
 | ⏩ **Fast matches** | Every online match runs at Game Speed +2, the fastest the game has, for everyone |
 | 🔒 **Fair players** | Every match uses the normal players. Your own edits are put away safely and come back |
 | 🔄 **Updates itself** | A new version is installed by itself after you close the game |
+| ✈️ **Offline mode** | One switch in the setup program: the game starts without connecting, for when you play alone |
 | ↩️ **Clean uninstall** | No file of the game is ever changed |
 
 ## 📥 Install
@@ -44,7 +45,7 @@ The game's own **Online** page becomes three cards. Nothing else to open, nothin
 
 <div align="center">
 
-![The setup program after installing: start the game, copy my friend code, add a friend](docs/images/setup-home.png)
+![The setup program after installing: start the game, copy my friend code, add a friend, offline mode](docs/images/setup-home.png)
 
 </div>
 
@@ -169,14 +170,16 @@ This is a young project. Here is what has really been tried:
 | | | |
 |:-:|---|---|
 | ✅ | Host, friend code, Join, a full 1 v 1 match, back to the room | In the real game, two copies on one PC |
+| ✅ | A full 1 v 1 match with a friend on another network | With 0.4.1, from kick-off to the final whistle |
+| 🟡 | Friends behind Host | Used to host that match; not every row tried |
 | ✅ | Friends list, who is online | In the real game, two copies on one PC |
 | ✅ | Edits put away and brought back, also when the game is killed | In the real game, with one edited player |
 | ✅ | Install, update, uninstall | Afterwards the game folder was identical to before |
 | 🟡 | Team match | In the real game, two copies on one PC, up to the 80th minute and always the same picture. More players only in a simulation |
 | 🟡 | Team match with friends far away | Full speed in a simulation with up to 290 ms there and back and 3% of the packets lost. Not in the real game yet |
-| 🟡 | Two PCs on two different networks | The line itself works. A match over it has not been tried |
 | 🟡 | Updates by itself | With the finished program and a pretend newer version, in a folder that only looks like the game's |
-| ⬜ | Online matches at Game Speed +2, friends behind Host (new in 0.3.0) | Automatic tests only, not in the real game yet |
+| 🟡 | Online matches at Game Speed +2 | 0.3.0 to 0.4.1 changed only the start of a match, so it still ran at 0. Fixed in 0.5.0 and checked with the game's own speed code, outside of a match |
+| ⬜ | Offline mode (new in 0.5.0) | Automatic tests only, not in the real game yet |
 | ⬜ | Rematch in a team room, a player leaving in the middle | Not tried yet |
 | ⬜ | Watching a match | Not tried yet |
 

@@ -86,7 +86,7 @@ class Pages(Driven):
         self.assertEqual(self.clipboard.text, w.code())
         self.assertTrue(self.shown("YOUR FRIEND CODE IS COPIED"))
         w.press()
-        self.assertEqual((w.page, len(w.items), w.layers), ("home", 3, []))
+        self.assertEqual((w.page, len(w.items), w.layers), ("home", 4, []))
 
     def test_a_problem_is_told_and_nothing_is_installed(self):
         w = self.open()
@@ -153,6 +153,33 @@ class Pages(Driven):
         self.button(1)
         self.assertNotEqual(w.code(), before)
         self.assertEqual(self.clipboard.text, w.code())
+
+    def test_offline_mode(self):
+        w = self.ready()
+        self.assertTrue(self.shown("OFFLINE MODE", "OFF", "INSTALLED"))
+        w.move(0, 1)
+        self.assertEqual(w.at, 3)
+        w.press()
+        self.assertTrue(setup.offline(self.game))
+        self.assertTrue(self.shown("OFFLINE MODE IS ON", "press OK"))
+        w.back()
+        self.assertTrue(self.shown("ON", "starts faster"))
+        self.assertFalse(self.shown("INSTALLED"))             # the state at the top says OFFLINE MODE
+        self.running = True                                   # it counts from the next start, so it may change now
+        w.look_around()
+        w.choose(3)
+        w.press()
+        self.assertFalse(setup.offline(self.game))
+        self.assertTrue(self.shown("OFFLINE MODE IS OFF", "the next time you start it"))
+        w.back()
+        with mock.patch.object(setup, "play_offline", side_effect=PermissionError):
+            w.press()
+        self.assertTrue(self.shown("NOT CHANGED"))
+        w.back()
+        with mock.patch.object(w, "newer", return_value=True):
+            w.press()
+        self.assertTrue(self.shown("UPDATE THE MOD FIRST"))
+        self.assertFalse(setup.offline(self.game))
 
     def test_nothing_is_edited_while_the_game_runs(self):
         w = self.ready()
