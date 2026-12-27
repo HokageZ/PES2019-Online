@@ -1,5 +1,6 @@
 """The setup window, driven with the keyboard's own functions. It is never shown."""
 import asyncio
+import gc
 import os
 import time
 import unittest
@@ -19,6 +20,11 @@ class Driven(StandIn):
 
     def setUp(self):
         super().setUp()
+        # Pictures of closed windows must go here and now. If Python tidied up while a window installs
+        # in its second thread, each picture would wait a second there for a window that is gone.
+        gc.collect()
+        gc.disable()
+        self.addCleanup(gc.enable)
         self.clipboard = Clipboard()
         for target, name, value in ((windows, "Clipboard", lambda: self.clipboard), (windows, "search_game", lambda: ""),
                                     (window.tk.Tk, "deiconify", lambda root: None), (window.tk.Tk, "iconify", lambda root: None)):
