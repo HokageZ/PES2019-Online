@@ -181,7 +181,7 @@ and `50`. Stream 1 opens channels: `80 <channel>` is answered with `90 <channel>
 | Channel | From a game | What the server does |
 |---|---|---|
 | 5 | - | Sends who is here, one byte each, starting with its own `00`: number (5 bits), `0x40` that is you, `0x80` a player. Needed within 10 s, and again after each change |
-| 9 | Input for one frame of the match | Puts `number << 3` in front and sends it to everyone, **also back to the sender**. The match waits until it has everybody's |
+| 9 | Input for one frame of the match, see below | Puts `number << 3` in front and sends it to everyone, **also back to the sender**. The match waits until it has everybody's |
 | 10, 12, 15 | Pieces for all others | Puts `0x4000 \| number << 4` (2 bytes) in front and passes them on |
 | 14 | Pieces for one player, after `0x8000 \| receiver << 9` (2 bytes) | Takes that off, puts the same as above in front |
 | 11, 13 | Settings and a small status for the server | Nothing; the games do not miss an answer |
@@ -190,6 +190,21 @@ and `50`. Stream 1 opens channels: `80 <channel>` is answered with `90 <channel>
 about every second: equal numbers from all games mean they show the same match. Messages on 14
 and 15 are zlib(msgpack) in pieces: `total length:u16 | 14 bytes`, then `0x80 | n | n bytes`.
 They choose sides, teams and positions among the games; the server need not understand them.
+
+**6. Inputs and distance.** An input has no frame number: each player's first is for the first
+frame, and so on. Most are one byte, `fa`: as in the frame before. Others hold what changed.
+
+A game sends its first two inputs and then one for each frame it plays. So only two of its
+inputs are ever under way, and a game with 100 ms to the relay and back holds the match at 20
+frames a second (measured: 16 to 20; without delay the same PC made 46 to 56). The game does
+measure the delay and works out how many it would need, but it does not send more by itself.
+Our relay therefore repeats a `fa` of a player who is far away as often as needed. All
+games see the same, and from then on that player's inputs arrive this many frames earlier.
+
+Konami's relay probably did the same, because the game can be told about it: on channel 13 it
+takes messages of pairs (player, how many), 4 bits each, and adds them up for its statistics.
+Without them it misses nothing. What the games send on channel 13 is how many frames they played
+in the last quarter of a second.
 
 ## The Online page
 
@@ -206,7 +221,6 @@ They choose sides, teams and positions among the games; the server need not unde
 ## Still open
 
 - `CMD_SEND_TAMPER_DATA` is not answered on purpose.
-- what channel 13 of the relay is for (`10 30 e0` about four times a second)
 - how, or whether, the game shows a running match to people in the room without a side
 - whether `use_original_player` really means "allow edited players"; only `NO` is accepted
 - AES packets

@@ -1,10 +1,12 @@
 # PES 2019 Online
 
 Play PES 2019 (PC) against your friends again. Konami's servers are closed; this mod
-puts a small one inside your own game. The game's **Online** page becomes two cards:
+puts a small one inside your own game. The game's **Online** page becomes three cards:
 
-- **Host** (إنشاء غرفة مباراة): copies your friend code, then you create a match room.
-- **Join** (انضمام): opens the room of the friend whose code you copied.
+- **Create Match Room** (إنشاء غرفة مباراة): host a match, 1 against 1.
+- **Team Play Lobby**: host a match in which several friends play, together or against each other.
+- **Join** (انضمام): your friends list. It shows who is online and who is hosting, and leads
+  to their room.
 
 No extra app, no IP addresses, no VPN, no router settings. Friends can be on different
 networks, and a friend code never changes, even when your IP address does.
@@ -26,23 +28,34 @@ the game changes and the mod stays off. All players need the same version.
 **The one who hosts**
 
 1. Start the game as always and open the **Online** page.
-2. Choose **Host**. Your friend code is now copied: paste it to your friend in any chat.
+2. Choose **Create Match Room** (1 v 1) or **Team Play Lobby**. Your friend code is now
+   copied: paste it to a new friend in any chat. Friends you already have need no code.
 3. Create a match room and wait.
 
 **The friend**
 
-1. Copy the code from the chat.
-2. On the **Online** page choose **Join**, then choose the room.
+1. The first time only: copy the code from the chat.
+2. On the **Online** page choose **Join**, then your friend, then the room.
 
 If something is missing (no code copied, your friend is not there yet), the game tells you
 in a box.
 
-When both are in the room, both choose *Start match*. After the match you are back in the
+When everyone is in the room, all choose *Start match*. After the match you are back in the
 room and can play again.
 
-The code belongs to your PC and stays the same, so your friend needs it only once: from
-then on **Join** lists you by name. Anyone who has your code can enter your rooms while you are
-hosting, so give it only to friends.
+**In a team match** everyone then picks a side. The game names one leader for each side, who
+chooses the team and the tactics. The host's PC passes everybody's moves on, so the one with the best connection should host. If
+a friend is far away, only *their* buttons react a little later; the match keeps its speed.
+
+### Friends
+
+A code is needed once. From then on you are in each other's list, and **Join** shows each
+friend as *hosting*, *online*, *playing* or *offline*. You find the same list in
+the setup program, where you can also copy your code and add or remove friends.
+
+Your code belongs to your PC and never changes. Anyone who has it can enter your rooms while
+you are hosting, so give it only to friends. The list is kept in
+`%APPDATA%\PES19 Online\friends.json`. That file is also your identity: don't share it.
 
 ## Edited players
 
@@ -74,10 +87,12 @@ removes both. No file of the game is changed at any time.
 | | |
 |---|---|
 | Host, friend code, Join, room, a full 1 v 1 match, back to the room | Works in the real game, tested with **two copies on one PC** |
+| Friends list, who is online | Works in the real game, tested the same way |
 | Two PCs on two different networks | **Not tested yet.** The line itself works directly and over the relay; the relay is slower (about 0.2 s there and back in our test), so expect more lag when it is needed |
 | Edited players put away for the match and brought back, also when the game is killed | Works in the real game, tested with one edited player |
 | Install, update, uninstall | Works; after uninstalling, the game folder was identical to before |
-| 3 or 4 players in one match, watching a match | Not built |
+| Team matches | Two copies on one PC played one up to the 80th minute, always showing the same picture. **More than two players only in a simulation** (4 and 10 players, up to 290 ms there and back, 3% of the packets lost: full speed) |
+| Watching a match without playing | Not built |
 
 If something fails, look in `pes19-online\data\helper.log`, or open an issue. That file
 holds player names, so read it before you post it.
