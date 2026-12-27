@@ -1,0 +1,75 @@
+# Tests everything and builds the setup program. A tag like v0.2.0 also publishes it:
+#   1. set VERSION in pes19/__init__.py, write docs/releases/v0.2.0.md, push to main
+#   2. git tag v0.2.0 && git push origin v0.2.0
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["**.md", "docs/images/**"]        # does not count for tags
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12", cache: pip }
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -t . -v
+
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12", cache: pip }
+      - name: Does the tag fit the version?
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          python -c "import os, pes19; assert os.environ['GITHUB_REF_NAME'] == 'v' + pes19.VERSION, pes19.VERSION"
+          test -s "docs/releases/$GITHUB_REF_NAME.md"
+      - run: python -m pip install -r requirements.txt
+      - run: python addon/build.py
+      - run: python build.py
+      - name: Install, run and uninstall the finished program
+        run: python tests/finished.py dist/PES19-Online-Setup.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PES19-Online-Setup
+          path: dist/PES19-Online-Setup.exe
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: PES19-Online-Setup }
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" PES19-Online-Setup.exe --verify-tag
+          --title "PES 2019 Online ${GITHUB_REF_NAME#v}" --notes-file "docs/releases/$GITHUB_REF_NAME.md"

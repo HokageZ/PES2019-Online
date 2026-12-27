@@ -4,6 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/HokageZ/pes2019-online?style=for-the-badge&color=0d76ec&labelColor=2b1a68)](https://github.com/HokageZ/pes2019-online/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/HokageZ/pes2019-online/total?style=for-the-badge&color=3fc6f0&labelColor=2b1a68)](https://github.com/HokageZ/pes2019-online/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/HokageZ/pes2019-online/build.yml?branch=main&style=for-the-badge&label=build&labelColor=2b1a68)](https://github.com/HokageZ/pes2019-online/actions/workflows/build.yml)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0d76ec?style=for-the-badge&labelColor=2b1a68)
 ![Game version](https://img.shields.io/badge/PES%202019-1.02.00%20%2B%20DP%202.00-e0263c?style=for-the-badge&labelColor=2b1a68)
 ![Python and C++](https://img.shields.io/badge/Python%20%2B%20C%2B%2B-153a66?style=for-the-badge)
@@ -184,7 +185,9 @@ no files of the game. What is known about the protocol is in [docs/PROTOCOL.md](
 <summary><b>🔧 Build it yourself</b></summary>
 <br>
 
-You need Python 3.12 and the Visual Studio C++ build tools.
+GitHub does it for every change, and the released setup program comes straight from there: see
+[build.yml](.github/workflows/build.yml). On your own PC you need Python 3.12 and the Visual Studio
+C++ build tools.
 
 ```powershell
 python -m pip install -r requirements.txt
