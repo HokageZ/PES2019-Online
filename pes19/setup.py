@@ -5,6 +5,7 @@ a folder pes19-online. No file of the game is opened for writing, so uninstallin
 removes just those, leaves the game exactly as it was.
 """
 import contextlib
+import functools
 import glob
 import logging
 import os
@@ -21,9 +22,11 @@ from .friends import friends_file, open_friends
 
 log = logging.getLogger("pes19")
 FOLDER, PROGRAM, ADDON = "pes19-online", "PES19-Online.exe", "winhttp.dll"
+AT_WORK = "PES19-Online-setup"     # this name exists while files are put in place or removed: helpers make room
+UPDATES = "update"                 # in the data folder: a version that waits for the game to close
 OURS = b"PES19-Online-%lu"         # only our add-on has this inside
 GAME_VERSION = 0x5BAD5408          # 1.02.00, see addon/menu.h
-OUR_DATA = ("friends.json", "friends.json.new", "helper.log", "helper.log.1", "addon.log", "edits.log",
+OUR_DATA = ("friends.json", "friends.json.new", "helper.log", "helper.log.1", "addon.log", "edits.log", "update.log",
             "launcher.log", "launcher.url", "settings.json", "stock.json")       # the last four: from the first test version
 
 
@@ -67,20 +70,54 @@ def _check(game):
         raise Problem("Another mod already uses winhttp.dll in the game folder. Remove that one first.")
 
 
-def _place(source, target):
-    """All or nothing: a copy beside it first, then a rename."""
-    shutil.copyfile(source, target + ".new")
-    for attempt in range(40):                 # a helper from the last game may need a moment to end
+def _swap(target):
+    for attempt in range(60):                 # a helper from the last game may need a moment to end
+        if windows.game_running():
+            raise Problem("PES 2019 is running. Close it first.")
         try:
-            os.replace(target + ".new", target)
-            return
+            return os.replace(target + ".new", target)
         except PermissionError:
-            if attempt == 39:
-                os.remove(target + ".new")
+            if attempt == 59:
                 raise
             time.sleep(0.25)
 
 
+def _place(program, addon):
+    """Both or none, each a (source, target): two that don't belong together would play different matches.
+    The slow copies come first, then two renames."""
+    old = program[1] + ".old"
+    try:
+        for source, target in (program, addon):
+            shutil.copyfile(source, target + ".new")
+        if os.path.exists(program[1]):
+            shutil.copy2(program[1], old)
+        _swap(program[1])
+        try:
+            _swap(addon[1])                   # last: it switches the mod on
+        except (OSError, Problem):
+            if os.path.exists(old):
+                os.replace(old, program[1])
+            else:
+                os.remove(program[1])
+            raise
+    finally:
+        for left in (program[1] + ".new", addon[1] + ".new", old):
+            with contextlib.suppress(OSError):
+                os.remove(left)
+
+
+def _alone(job):
+    @functools.wraps(job)
+    def run(*args, **more):
+        signal = windows.Signal(AT_WORK)
+        try:
+            return job(*args, **more)
+        finally:
+            signal.close()
+    return run
+
+
+@_alone
 def install(game, name, program=None):
     _check(game)
     if game_version(game) != GAME_VERSION:
@@ -89,13 +126,21 @@ def install(game, name, program=None):
     home = os.path.join(os.path.dirname(game), FOLDER)
     data = os.path.join(home, "data")
     os.makedirs(data, exist_ok=True)
-    program = program or sys.executable
-    _place(program, os.path.join(home, PROGRAM))
     friends = open_friends(friends_file(data), name)
     if name.strip() and friends.name != name:
         friends.rename(name)
+    _place((program or sys.executable, os.path.join(home, PROGRAM)), (bundled(ADDON), os.path.join(os.path.dirname(game), ADDON)))
     _remove(os.path.join(data, "friends.json"))                               # version 0.1 had it there
-    _place(bundled(ADDON), os.path.join(os.path.dirname(game), ADDON))        # last: it switches the mod on
+
+
+def update(game, program=None):
+    """Put this version in the place of an older one. False if there is none."""
+    program = program or sys.executable
+    there = os.path.join(os.path.dirname(game), FOLDER, PROGRAM)
+    if not installed(game) or not windows.file_version(there) < windows.file_version(program):
+        return False
+    install(game, "", program)                # keeps the name
+    return True
 
 
 def _remove(path):
@@ -111,6 +156,7 @@ def _remove(path):
             time.sleep(0.25)
 
 
+@_alone
 def uninstall(game, keep_friends=True):
     """Returns where safety copies of edited players remain, or ""."""
     _check(game)
@@ -123,6 +169,7 @@ def uninstall(game, keep_friends=True):
     for name in OUR_DATA:
         _remove(os.path.join(home, "data", name))
     _remove(os.path.join(home, PROGRAM))
+    shutil.rmtree(os.path.join(home, "data", UPDATES), ignore_errors=True)
     for folder in (os.path.join(home, "data"), home):
         try:
             os.rmdir(folder)                  # stays if somebody put something of their own in it
@@ -165,4 +212,5 @@ def start():
         shutil.copyfile(sys.executable, copy)
         subprocess.Popen([copy, "--setup", os.path.join(os.path.dirname(here), windows.GAME_EXE)], env=windows._clean_start())
         return
-    window.main(sys.argv[2] if sys.argv[1:2] == ["--setup"] and len(sys.argv) == 3 else "")
+    told = len(sys.argv) == 3 and sys.argv[1] in ("--setup", "--setup-update")
+    window.main(sys.argv[2] if told else "", update=told and sys.argv[1] == "--setup-update")

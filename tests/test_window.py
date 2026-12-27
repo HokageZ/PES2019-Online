@@ -6,7 +6,7 @@ import time
 import unittest
 from unittest import mock
 
-from pes19 import RULES, net, presence, setup, window, windows
+from pes19 import RULES, VERSION, net, presence, setup, update, window, windows
 from pes19.friends import make_code, my_address
 
 from .test_friends import Clipboard
@@ -26,7 +26,8 @@ class Driven(StandIn):
         gc.disable()
         self.addCleanup(gc.enable)
         self.clipboard = Clipboard()
-        for target, name, value in ((windows, "Clipboard", lambda: self.clipboard), (windows, "search_game", lambda: ""),
+        self.latest = mock.Mock(side_effect=OSError("no internet"))
+        for target, name, value in ((update, "latest", self.latest), (windows, "Clipboard", lambda: self.clipboard), (windows, "search_game", lambda: ""),
                                     (window.tk.Tk, "deiconify", lambda root: None), (window.tk.Tk, "iconify", lambda root: None)):
             patch = mock.patch.object(target, name, value)
             patch.start()
@@ -144,6 +145,7 @@ class Pages(Driven):
         self.assertEqual(setup.friends_of(self.game).name, "عمر")
         before = w.code()
         w.move(0, 1)
+        w.move(0, 1)
         w.press()
         w.press()                                             # BACK is the chosen one
         self.assertEqual(w.code(), before)
@@ -157,7 +159,7 @@ class Pages(Driven):
         self.running = True
         w.look_around()
         w.show("options")
-        for row in (0, 1, 3):
+        for row in (0, 1, 2, 4):
             w.choose(row)
             w.press()
             self.assertTrue(self.shown("CLOSE THE GAME FIRST"))
@@ -169,7 +171,7 @@ class Pages(Driven):
             self.install()
             w = self.open()
             w.show("options")
-            w.choose(3)
+            w.choose(4)
             w.press()
             w.press()                                         # BACK is the chosen one
             self.assertTrue(setup.installed(self.game))
@@ -186,7 +188,7 @@ class Pages(Driven):
     def test_arrow_keys_stay_in_the_row(self):
         w = self.ready()
         w.show("options")
-        w.choose(3)
+        w.choose(4)
         w.press()                                             # a tick box above two buttons
         path = []
         for step in (1, 0), (-1, 0), (0, -1), (0, 1):
@@ -205,6 +207,65 @@ class Pages(Driven):
         self.assertTrue(self.shown("UPDATED"))
         with open(os.path.join(self.folder, "pes19-online", "PES19-Online.exe"), "rb") as f:
             self.assertEqual(f.read(), b"MZ a newer one")
+
+
+class NewVersions(Driven):
+    def setUp(self):
+        super().setUp()
+        self.latest.side_effect, self.latest.return_value = None, update.Release("99.0.0", 1, "")
+        self.install()
+        watch = mock.patch.object(window, "Watch")                                     # no friend network here
+        watch.start().return_value.rows = []
+        self.addCleanup(watch.stop)
+
+    def test_tells_and_hands_over(self):
+        w, started = self.open(watch=True), []
+        self.until(lambda: self.shown("A NEW VERSION IS OUT", "99.0.0", VERSION))
+        with mock.patch.object(update.Updater, "load", lambda loader: True), mock.patch.object(window.subprocess, "Popen", lambda *a, **k: started.append(a[0])):
+            self.button(0)
+            self.assertTrue(self.shown("LOADING THE UPDATE"))
+            self.until(lambda: started)
+        self.assertEqual(started, [[w.updater.path, "--setup-update", self.game]])
+        self.assertFalse(self.alive())
+        os.rmdir(w.updater.folder)
+
+    def test_no_connection(self):
+        w = self.open(watch=True)
+        self.until(lambda: self.shown("A NEW VERSION IS OUT"))
+        with mock.patch.object(update.Updater, "load", side_effect=OSError("10060")):
+            self.button(0)
+            self.until(lambda: self.shown("THAT DID NOT WORK", "Is this PC online?"))
+        self.assertEqual((w.page, w.busy), ("home", False))
+        os.rmdir(w.updater.folder)
+
+    def test_the_one_that_was_loaded_puts_itself_in(self):
+        self.write(self.program, b"MZ newer")
+        self.window = w = window.Window(self.game, self.program, False, update_now=True)
+        self.until(lambda: self.shown("UPDATED"))
+        with open(os.path.join(self.folder, setup.FOLDER, setup.PROGRAM), "rb") as f:
+            self.assertEqual(f.read(), b"MZ newer")
+        w.close()
+
+    def test_an_old_setup_program_is_no_update(self):
+        self.write(self.program, b"MZ older")
+        with mock.patch.object(windows, "file_version", lambda path: (0, 4, 0) if path == self.program else (0, 5, 0)):
+            self.open()
+        self.assertFalse(self.window.layers)
+
+    def test_can_be_switched_off(self):
+        w = self.open()
+        w.show("options")
+        self.assertTrue(self.shown("AUTOMATIC UPDATES", "ON: "))
+        w.choose(1)
+        w.press()
+        self.assertTrue(self.shown("AUTOMATIC UPDATES", "OFF"))
+        self.assertFalse(setup.friends_of(self.game).updates)
+        self.running = True
+        w.look_around()
+        w.choose(1)
+        w.press()
+        self.assertTrue(self.shown("CLOSE THE GAME FIRST"))
+        self.assertFalse(setup.friends_of(self.game).updates)
 
 
 class Online(Driven):

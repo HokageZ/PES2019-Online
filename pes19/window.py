@@ -9,7 +9,9 @@ import filecmp
 import logging
 import os
 import queue
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tkinter as tk
@@ -17,7 +19,7 @@ from tkinter import filedialog, font
 
 from PIL import Image, ImageTk
 
-from . import VERSION, look, presence, setup, windows
+from . import VERSION, look, presence, setup, update, windows
 from .friends import clean_name, my_address, read_code
 from .look import AMBER, BLACK, BLUE, CYAN, GREEN, GREY, INK, LILAC, NAVY, PALE, PAPER, PURPLE, RED, WHITE
 
@@ -80,7 +82,7 @@ class Item:
 
 
 class Window:
-    def __init__(self, game="", program=None, watch=True):
+    def __init__(self, game="", program=None, watch=True, update_now=False):
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
         self.root = root = tk.Tk()
         root.withdraw()
@@ -88,6 +90,8 @@ class Window:
         self.scale = max(1.0, min(root.winfo_fpixels("1i") / 96, (root.winfo_screenheight() - 90) / H, root.winfo_screenwidth() / W))
         self.program, self.watching = program or sys.executable, watch
         self.game, self.name, self.watch, self.book, self.typed = game, "", None, None, ""
+        self.later = {}                               # timers
+        self.news, self.updater = None, None          # a newer version on the project's page; what loads it
         self.keep = tk.BooleanVar(value=True)
         self.images, self.items, self.at, self.page, self.layers, self.first = {}, [], 0, "", [], 0
         self.done, self.busy, self.running, self.entry = queue.Queue(), False, windows.game_running(), None
@@ -111,15 +115,19 @@ class Window:
         self.canvas.bind("<MouseWheel>", lambda e: self.move(0, -1 if e.delta > 0 else 1) if self.page == "friends" else None)
         root.protocol("WM_DELETE_WINDOW", self.close)
         if self.game and setup.installed(self.game):
-            self.enter()
+            self.enter(show=not update_now)
+            if update_now:                            # an older version has loaded us for this
+                self.update()
         else:
             self.welcome()
+        if watch and not update_now:
+            threading.Thread(target=self.look_for_news, daemon=True).start()
         x, y = (root.winfo_screenwidth() - self.px(W)) // 2, (root.winfo_screenheight() - self.px(H)) // 2 - self.px(24)
         root.geometry(f"+{max(0, x)}+{max(0, y)}")
         root.iconphoto(True, *(self.picture(("icon", n), lambda n=n: look.shield(n)) for n in (64, 32, 16)))
         root.deiconify()
         self._dark_title()
-        self.later = {"tick": root.after(100, self.tick)}
+        self.later["tick"] = root.after(100, self.tick)
 
     # --- drawing --------------------------------------------------------
 
@@ -430,8 +438,8 @@ class Window:
                     "HOST: you open a room.   JOIN: you go to a friend.",
                     (("COPY MY CODE", lambda: (self.home(), self.copy_code())), ("LATER", self.home)), "done")
 
-    def progress(self, title):
-        """A box with a bar that fills while something works."""
+    def progress(self, title, share=None):
+        """A box with a bar that fills while something works. share() says how much is done, if that is known."""
         self.clear()
         self.frame(("ONE MOMENT", CYAN), tabs=False)
         self.panel(250, 230, 500, 46, NAVY, 8, corners=(True, True, False, False))
@@ -442,7 +450,7 @@ class Window:
 
         def grow():
             if self.busy and self.canvas.find_withtag("progress") or self.bar_value == 0:
-                self.bar_value += (0.96 - self.bar_value) * 0.12
+                self.bar_value = max(self.bar_value, share(), 0.001) if share else self.bar_value + (0.96 - self.bar_value) * 0.12
                 self.canvas.delete("progress")
                 width = max(14, 420 * self.bar_value)
                 self.canvas.create_rectangle(self.px(290), self.px(312), self.px(290 + width), self.px(326), fill=BLUE, outline="", tags="progress")
@@ -482,9 +490,48 @@ class Window:
     def newer(self):
         there = os.path.join(os.path.dirname(self.game), setup.FOLDER, setup.PROGRAM)
         try:
-            return not filecmp.cmp(self.program, there, shallow=False)
+            if filecmp.cmp(self.program, there, shallow=False):
+                return False
         except OSError:
             return True
+        return windows.file_version(self.program) >= windows.file_version(there)         # an old setup program is no update
+
+    def look_for_news(self):
+        try:
+            release = update.latest()
+            self.news = release if release.newer() else None
+        except update.ERRORS as error:
+            log.info("updates: %s", error)
+
+    def tell_news(self):
+        release, self.news = self.news, None
+        if self.running and self.book:
+            return self.notice("A NEW VERSION IS OUT", f"Version {release.version} is out, this is {VERSION}. " + (
+                "It is installed by itself after you close the game." if self.book.updates else "Close the game, then open this program again."))
+        self.notice("A NEW VERSION IS OUT", f"Version {release.version} is out, this is {VERSION}. To play together, you and your friends "
+                    "need the same one.", (("UPDATE", self.load_update), ("NOT NOW", None)))
+
+    def load_update(self):
+        self.updater = loader = update.Updater(tempfile.mkdtemp(prefix="pes19-setup-"))
+
+        def load():
+            try:
+                return loader.load()
+            except update.ERRORS as error:
+                log.info("updates: %s", error)
+                raise setup.Problem("The new version could not be loaded. Is this PC online? Try again later.") from error
+        self.progress("LOADING THE UPDATE", lambda: loader.share)
+        self.work(load, self.loaded)
+
+    def loaded(self, result):
+        back = self.home if self.book else self.welcome
+        if self.failed(result, back):
+            return
+        if not result:
+            return back()
+        subprocess.Popen([self.updater.path] + (["--setup-update" if self.book else "--setup", self.game] if self.game else []),
+                         env=windows._clean_start())
+        self.close()
 
     def update(self):
         self.stop_watch()
@@ -616,6 +663,7 @@ class Window:
         self.clear()
         self.frame()
         rows = (("YOUR NAME", self.book.name, self.rename),
+                ("AUTOMATIC UPDATES", "ON: installed after you close the game" if self.book.updates else "OFF", self.switch_updates),
                 ("NEW FRIEND CODE", "For when strangers have your code", self.new_code),
                 ("GAME FOLDER", os.path.dirname(self.game), lambda: os.startfile(os.path.dirname(self.game))),
                 ("UNINSTALL", "Your game becomes exactly as it was", self.ask_uninstall))
@@ -623,15 +671,15 @@ class Window:
         self.panel(x, y, w, 44, NAVY, 8, corners=(True, True, False, False))
         self.text(x + 24, y + 22, "OPTIONS", 19, "#8fb6e6", "bold", "w")
         for i, (label, value, action) in enumerate(rows):
-            self.option(x, y + 44 + i * 64, w, label, value, action, i)
+            self.option(x, y + 44 + i * 64, w, label, value, action, i, i == len(rows) - 1)
         self.choose(0)
 
-    def option(self, x, y, w, label, value, action, i):
+    def option(self, x, y, w, label, value, action, i, last):
         value = value if len(value) < 46 else value[:14] + "..." + value[-28:]
 
         def draw(chosen, tag):
             color = (RED if label == "UNINSTALL" else BLUE) if chosen else PAPER if i % 2 == 0 else "#dfe4e6"
-            self.panel(x, y, w, 63, color, 8 if i == 3 else 0, corners=(False, False, True, True), tag=tag)
+            self.panel(x, y, w, 63, color, 8 if last else 0, corners=(False, False, True, True), tag=tag)
             self.text(x + 24, y + 32, label, 19, WHITE if chosen else INK, "bold", "w", tag=tag)
             self.text(x + w - 24, y + 32, value, 16, WHITE if chosen else GREY, anchor="e", tag=tag)
         self.add(x, y, w, 63, draw, action)
@@ -641,6 +689,12 @@ class Window:
         if self.running:
             self.notice("CLOSE THE GAME FIRST", "PES 2019 is running. Close it, then try again.")
         return not self.running
+
+    def switch_updates(self):
+        if self.closed_game():
+            self.book.allow_updates(not self.book.updates)
+            self.options()
+            self.choose(1)
 
     def rename(self):
         if self.closed_game():
@@ -708,6 +762,8 @@ class Window:
 
     def look_around(self):
         """The game may have started or ended, and friends come and go."""
+        if self.news and not self.layers and self.page != "gone":
+            return self.tell_news()
         running = windows.game_running()
         if running != self.running:
             self.running = running
@@ -741,6 +797,6 @@ class Window:
         self.root.destroy()
 
 
-def main(game=""):
-    window = Window(game or windows.find_game(os.path.dirname(sys.executable)) or windows.find_game(os.getcwd()))
+def main(game="", update=False):
+    window = Window(game or windows.find_game(os.path.dirname(sys.executable)) or windows.find_game(os.getcwd()), update_now=update)
     window.root.mainloop()

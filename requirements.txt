@@ -1,3 +1,4 @@
+certifi==2026.2.25
 cryptography==47.0.0
 iroh==2.0.0
 

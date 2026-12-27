@@ -92,6 +92,18 @@ def start_game(path):
         os.startfile(path, cwd=os.path.dirname(path))
 
 
+def file_version(path):
+    """(0, 4, 0) from a program's properties, or () where there is none, like in ours before 0.4.0."""
+    api, info, length = ctypes.WinDLL("version"), ctypes.c_void_p(), wintypes.UINT()
+    size = api.GetFileVersionInfoSizeW(ctypes.c_wchar_p(path), None)
+    data = ctypes.create_string_buffer(size or 1)
+    if not size or not api.GetFileVersionInfoW(ctypes.c_wchar_p(path), 0, size, data) or \
+            not api.VerQueryValueW(data, ctypes.c_wchar_p("\\"), ctypes.byref(info), ctypes.byref(length)) or length.value < 16:
+        return ()
+    _, _, high, low = (ctypes.c_uint32 * 4).from_address(info.value)
+    return high >> 16, high & 0xFFFF, low >> 16
+
+
 # --- looking after the edited players (see edits.py) ----------------------
 
 def documents():

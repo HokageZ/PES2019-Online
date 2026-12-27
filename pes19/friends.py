@@ -85,6 +85,7 @@ class Friends:
         self.path, self._lock = path, threading.Lock()
         self.key, self.secret = secrets.token_bytes(KEY), secrets.token_bytes(SECRET)
         self.name, self.known = clean_name(name), {}
+        self.updates = True                      # may the mod install new versions by itself?
         self.codes, self.removed = {}, set()     # secrets from friends' codes; who may not come back by themselves
         if os.path.exists(path):
             self._load()
@@ -102,6 +103,7 @@ class Friends:
                       if len(k) == 2 * KEY}
         self.codes = {bytes.fromhex(k): bytes.fromhex(v) for k, v in saved.get("codes", {}).items()}
         self.removed = {bytes.fromhex(k) for k in saved.get("removed", [])}
+        self.updates = saved.get("updates") is not False
 
     def _save(self):
         with self._lock:
@@ -109,7 +111,7 @@ class Friends:
                 json.dump({"name": self.name, "key": self.key.hex(), "secret": self.secret.hex(),
                            "friends": {k.hex(): v for k, v in self.known.items()},
                            "codes": {k.hex(): v.hex() for k, v in self.codes.items()},
-                           "removed": [k.hex() for k in self.removed]}, f, indent=2, ensure_ascii=False)
+                           "removed": [k.hex() for k in self.removed], "updates": self.updates}, f, indent=2, ensure_ascii=False)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(self.path + ".new", self.path)
@@ -119,6 +121,10 @@ class Friends:
 
     def rename(self, name):
         self.name = clean_name(name)
+        self._save()
+
+    def allow_updates(self, yes):
+        self.updates = yes
         self._save()
 
     def admits(self, address, secret):

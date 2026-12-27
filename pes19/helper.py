@@ -25,10 +25,13 @@ from .presence import PLAYING
 from .stock import StockRule
 from .stun import Stun
 from .tunnel import ME
+from .setup import AT_WORK, UPDATES
+from .update import Updater
 
 log = logging.getLogger("pes19")
 CHALLENGE = hashlib.sha256(b"PES19 friends").digest()[:16]     # the same everywhere, so that PCs can compare
 HERE = os.environ.get("PES19_HERE", "127.0.0.1")               # tests put a second PC on another one
+LOADING = 600                     # seconds an update may still load after the game was closed
 HANDOVER = 40                     # seconds the old helper stays until the one of the new game has taken over
 
 
@@ -79,19 +82,26 @@ async def patiently(start, seconds=20):
             await asyncio.sleep(0.5)
 
 
-async def serve(friends_path, ended, game=None, clean=lambda: True, restart=None, node=Node, clipboard=windows.Clipboard):
+async def wait_with(updater, server):
+    """Loading an update would make a match lag."""
+    while True:
+        updater.paused = server.about()["state"] == PLAYING
+        await asyncio.sleep(1)
+
+
+async def serve(friends_path, ended, game=None, clean=lambda: True, restart=None, node=Node, clipboard=windows.Clipboard, updater=None):
     """Until the event `ended`, which comes when the game closes."""
     friends = open_friends(friends_path)
     # The game only insists on the ports of the gate and the connection test; it is told all others.
     server = Server({"listen": HERE, "public_address": HERE, "allow_local": True, "account_port": 0, "menu_port": 0},
                     StockRule(CHALLENGE), None, friends, None, clipboard(), clean)
-    server.restart = restart
+    server.restart, server.updater = restart, updater
     if game:
         server.choice, server.join_team = game.choice, game.join_team
     server.node = node(friends.key, server.welcome)
     await server.node.start()
     stun = Stun(hosts=(HERE, also(HERE)), report=ME)
-    pages = watch = None
+    pages = watch = waits = None
     try:
         pages = await start_pages(0)
         server.pages_port = pages.sockets[0].getsockname()[1]
@@ -99,8 +109,13 @@ async def serve(friends_path, ended, game=None, clean=lambda: True, restart=None
         await patiently(server.start)
         log.info("ready")
         watch = asyncio.create_task(server.presence.run(lambda: not server.online() or server.about()["state"] == PLAYING))
+        if updater:
+            waits = asyncio.create_task(wait_with(updater, server))
         await ended.wait()
     finally:
+        if waits:
+            waits.cancel()
+            updater.paused = False
         stun.stop()
         if watch:
             watch.cancel()
@@ -115,8 +130,9 @@ async def serve(friends_path, ended, game=None, clean=lambda: True, restart=None
 
 
 class Helper:
-    def __init__(self, program, pid, edits=None, system=windows):
-        self.program, self.pid, self.system = program, pid, system
+    def __init__(self, program, pid, edits=None, system=windows, updater=None):
+        self.program, self.pid, self.system, self.updater = program, pid, system, updater
+        self.game = os.path.join(os.path.dirname(os.path.dirname(program)), windows.GAME_EXE)
         self.edits = edits or Edits(program, system)
         self.restarting = False
 
@@ -138,8 +154,10 @@ class Helper:
         ended, loop = asyncio.Event(), asyncio.get_running_loop()
         waiting = loop.run_in_executor(None, self.system.wait_for_end, self.pid)
         waiting.add_done_callback(lambda _: ended.set())
+        if self.updater:
+            self.updater.start()
         try:
-            await serve(friends_path, ended, clean=lambda: not self.edits.loaded(), restart=self.restart, **parts)
+            await serve(friends_path, ended, clean=lambda: not self.edits.loaded(), restart=self.restart, updater=self.updater, **parts)
         finally:
             await waiting                                      # also when we failed: the edited players may be away
             log.info("the game closed")
@@ -150,15 +168,35 @@ class Helper:
         while self.system.game_running() and time.monotonic() < end:
             time.sleep(0.2)
         if not self.restarting:
-            self.edits.disconnect()
+            if not self.edits.disconnect():
+                self._update()
             return
         if self.edits.settle() == "restart" or self.edits.loaded():
             log.warning("the edited players could not be put aside; nothing changed")
             self.edits.disconnect()
             return
-        self.system.start_game(os.path.join(os.path.dirname(os.path.dirname(self.program)), windows.GAME_EXE))
+        self.system.start_game(self.game)
         time.sleep(HANDOVER)
         self.edits.disconnect()                                # the new helper keeps them away now; if none came, they return
+
+
+    def _update(self):
+        """The game is closed and the edited players are back: a new version may take our place."""
+        if not self.updater:
+            return
+        end = time.monotonic() + LOADING
+        needed = lambda: self.system.game_running() or windows.signalled(AT_WORK)      # the next game, or the setup program
+        while self.updater.loading and time.monotonic() < end and not needed():
+            time.sleep(0.2)
+        self.updater.stop()
+        if self.updater.ready and not needed() and self.updater.install(self.game):
+            log.info("version %s takes over", self.updater.release.version)
+
+
+def updates(program, folder, friends_path):
+    """Only where the player wants them, and where we may write into the game's folder without asking Windows."""
+    beside = os.path.normcase(os.path.dirname(folder)) == os.path.normcase(os.path.dirname(program))
+    return Updater(os.path.join(folder, UPDATES)) if windows.FROZEN and beside and open_friends(friends_path).updates else None
 
 
 def main(program, pid):
@@ -168,7 +206,8 @@ def main(program, pid):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s", handlers=[handler])
     log.info("helper for game %d", pid)
     try:
-        asyncio.run(Helper(program, pid).run(friends_file(folder), game=Game(pid)))
+        friends = friends_file(folder)
+        asyncio.run(Helper(program, pid, updater=updates(program, folder, friends)).run(friends, game=Game(pid)))
         return 0
     except Exception:
         log.exception("the helper stopped")

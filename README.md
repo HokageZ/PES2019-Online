@@ -33,6 +33,7 @@ The game's own **Online** page becomes three cards. Nothing else to open, nothin
 | ⚽ **1 v 1 and team matches** | Team rooms let several friends play in the same match |
 | ⏩ **Fast matches** | Every online match runs at Game Speed +2, the fastest the game has, for everyone |
 | 🔒 **Fair players** | Every match uses the normal players. Your own edits are put away safely and come back |
+| 🔄 **Updates itself** | A new version is installed by itself after you close the game |
 | ↩️ **Clean uninstall** | No file of the game is ever changed |
 
 ## 📥 Install
@@ -55,8 +56,26 @@ The game's own **Online** page becomes three cards. Nothing else to open, nothin
 > Windows may warn about an unknown publisher, because the program is not signed. Your
 > antivirus may ask as well.
 
-**Updating:** close the game and run the new setup program. Your friends and your code stay.
-You and your friends need the same version: if one of you has an older one, the game says so.
+**Updating:** the mod does it by itself. While you play it looks for a new version here on GitHub and
+loads it, but never during a match. When you close the game it is installed, which takes a few
+seconds. Your friends and your code stay. Versions before 0.4.0 can't do this: run the new setup
+program once.
+
+<details>
+<summary><b>🔄 More about updates</b></summary>
+<br>
+
+- You can switch them off: setup program, **Options**, **Automatic updates**. The setup program still
+  tells you about a new version when you open it.
+- The mod only asks GitHub for the newest version, once an hour while the game is open. It sends
+  nothing about you or your friends.
+- A file is installed only if it is exactly the one that the release describes (size and SHA-256).
+- If your game is in a folder that Windows protects, like *Program Files*, updates are not installed by
+  themselves. Open the setup program from time to time.
+- You and your friends need versions that play together. If one of you has an older one that doesn't,
+  the game says so.
+
+</details>
 
 ## 🎮 Play
 
@@ -154,6 +173,7 @@ This is a young project. Here is what has really been tried:
 | 🟡 | Team match | In the real game, two copies on one PC, up to the 80th minute and always the same picture. More players only in a simulation |
 | 🟡 | Team match with friends far away | Full speed in a simulation with up to 290 ms there and back and 3% of the packets lost. Not in the real game yet |
 | 🟡 | Two PCs on two different networks | The line itself works. A match over it has not been tried |
+| 🟡 | Updates by itself | With the finished program and a pretend newer version, in a folder that only looks like the game's |
 | ⬜ | Online matches at Game Speed +2, friends behind Host (new in 0.3.0) | Automatic tests only, not in the real game yet |
 | ⬜ | Rematch in a team room, a player leaving in the middle | Not tried yet |
 | ⬜ | Watching a match | Not tried yet |

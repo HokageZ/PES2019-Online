@@ -112,10 +112,14 @@ AWAY = notice("YOUR FRIEND IS OFFLINE", "They are saved in your list. When they 
 NOT_HOSTING = notice("YOUR FRIEND IS NOT HOSTING YET", "They are online. Ask them to choose Host. Then go back and choose Join again.")
 OTHER_KIND = notice("YOUR FRIEND IS READY FOR YOU", "They host the other kind of match. Go back to the Online page and choose Join "
                     "once more: now it leads to them.")
-FRIEND_OLD = notice("YOUR FRIEND NEEDS THE UPDATE", "You have a newer version of PES 2019 Online than they do. To play together, "
-                    "both of you need the newest one.")
+FRIEND_OLD = notice("YOUR FRIEND NEEDS THE UPDATE", "You have a newer version of PES 2019 Online than they do. Ask them to close the game "
+                    "for a minute and start it again. If that does not help, they install it by hand.")
 WE_ARE_OLD = notice("YOU NEED THE UPDATE", "Your friend has a newer version of PES 2019 Online. Close the game and install it: "
                     "github.com/HokageZ/pes2019-online")
+UPDATE_LOADS = notice("YOU NEED THE UPDATE", "Your friend has a newer version of PES 2019 Online. Yours is loading now. Close the game, "
+                      "wait a few minutes and start it again.")
+UPDATE_READY = notice("YOUR UPDATE IS READY", "Your friend has a newer version of PES 2019 Online. Close the game, wait half a minute and "
+                      "start it again: then you have it too.")
 OLD_CODE = notice("THIS CODE IS NOT VALID ANY MORE", "Ask your friend for a new one. They find it behind Host.")
 FULL = notice("YOUR FRIEND'S LOBBY IS FULL", "Go back and try again later.")
 EDITED = notice("YOU HAVE EDITED PLAYERS", "Online everyone plays with the normal players. Go back and choose Restart: the game opens again "
@@ -210,6 +214,7 @@ class Server:
         self.data_dir = data_dir
         self.friends, self.node, self.clipboard, self.clean = friends, node, clipboard, clean
         self.pages_port = PAGES_PORT
+        self.updater = None            # update.Updater, if this PC installs new versions by itself
         self.choice = lambda: 0        # HOST, JOIN...: the card pressed last on this PC, 0 if unknown
         self.join_team = lambda team: None        # tells the game which kind of lobby Join has to open
         self.restart = None            # restart() starts the game again without edited players
@@ -475,9 +480,15 @@ class Server:
             log.info("could not join: %s", error)
             if str(error) == "ERR_NOTREGISTERED":              # a wrong code, or they removed us
                 self.friends.forget(friend, block=False)
-            self._enter_own(session, {"ERR_NOTREGISTERED": OLD_CODE, "ERR_LOBBYUSERMAX": FULL,
-                                      presence.OLDER: FRIEND_OLD, presence.NEWER: WE_ARE_OLD,
-                                      "ERR_LOBBYNOTFOUND": NOT_HOSTING, OTHER: OTHER_KIND}.get(str(error), AWAY))
+            self._enter_own(session, self._we_are_old() if str(error) == presence.NEWER else {
+                "ERR_NOTREGISTERED": OLD_CODE, "ERR_LOBBYUSERMAX": FULL, presence.OLDER: FRIEND_OLD,
+                "ERR_LOBBYNOTFOUND": NOT_HOSTING, OTHER: OTHER_KIND}.get(str(error), AWAY))
+
+    def _we_are_old(self):
+        if not self.updater:
+            return WE_ARE_OLD
+        self.updater.look()
+        return UPDATE_READY if self.updater.ready else UPDATE_LOADS
 
     def _save_copied(self):
         """A friend's code on the clipboard is saved as soon as the friends list opens. The friend, if they are new."""
@@ -508,7 +519,7 @@ class Server:
         """The news for who hosts by choosing a friend."""
         name, state = self.friends.known.get(friend, "Your friend"), self.presence.of(friend).state
         if state in (presence.OLDER, presence.NEWER):
-            return FRIEND_OLD if state == presence.OLDER else WE_ARE_OLD
+            return FRIEND_OLD if state == presence.OLDER else self._we_are_old()
         if state == presence.HOSTING:
             return notice("YOUR FRIEND IS HOSTING TOO", f"To play in {name}'s match, go back to the Online page and choose Join. "
                           f"Or stay here, and {name} chooses Join.")

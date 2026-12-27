@@ -429,6 +429,25 @@ class HostAndJoin(ServerCase):
                 self.assertEqual((await self.server.presence.ask(self.guest.node.address)).state, there)
                 await guest.menu.close()
                 await host.menu.close()
+    async def test_an_old_version_says_how_far_its_update_is(self):
+        self.server.presence.rules = RULES + 1
+        looked = []
+
+        class Updater:
+            ready = False
+            look = staticmethod(lambda: looked.append(1))
+        host, guest = await self.together()
+        self.guest.updater = Updater()
+        await self.names(guest)
+        await self.told(guest, FRIEND_ROWS, "YOU NEED THE UPDATE")
+        self.assertIn("is loading now", (await guest.menu.ask("CMD_GET_LOBBYINFO", lobby_id=1))["sentence_info"])
+        Updater.ready = True
+        await self.told(guest, FRIEND_ROWS, "YOUR UPDATE IS READY")
+        self.assertEqual(len(looked), 2)
+        self.server.presence.rules = RULES
+        await self.pick(guest, FRIEND_ROWS)                                            # no update needed: nobody looks
+        self.assertEqual(len(looked), 2)
+
     async def test_which_version_is_older(self):
         version = self.server.presence.version
         self.server.presence.rules = RULES

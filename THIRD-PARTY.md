@@ -7,6 +7,7 @@
 | Python, with Tcl/Tk and OpenSSL | PSF licence, Tcl/Tk licence, Apache-2.0 | https://www.python.org, https://www.tcl-lang.org, https://www.openssl.org |
 | iroh and its Python bindings | MIT or Apache-2.0 | https://github.com/n0-computer/iroh, https://github.com/n0-computer/iroh-ffi |
 | cryptography | Apache-2.0 or BSD-3-Clause | https://github.com/pyca/cryptography |
+| certifi, the list of certificate authorities | MPL-2.0 | https://github.com/certifi/python-certifi |
 | cffi | MIT | https://github.com/python-cffi/cffi |
 | Pillow, for the pictures of the setup window | HPND | https://github.com/python-pillow/Pillow |
 | PyInstaller's starter | GPL-2.0 with an exception for bundled programs | https://github.com/pyinstaller/pyinstaller |
