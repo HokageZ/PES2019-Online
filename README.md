@@ -107,8 +107,11 @@ One switch, and the game starts without connecting. For when you play alone.
 <br>
 
 > [!IMPORTANT]
-> You need game version **1.02.00 with Data Pack 2.00**. All players need the same game version and
-> the same version of this mod. With another game version the Online page stays as it was.
+> **The game:** version **1.02.00 with Data Pack 2.00**, the same for all players. With another
+> version the Online page stays as it was.
+>
+> **The mod:** **0.5.0 or newer** for everyone; older ones can't play with these. Lost packets are
+> repaired only if both of you have **0.6.0 or newer**.
 
 Windows may warn about an unknown publisher, because the program is not signed. Your antivirus may
 ask as well.
@@ -119,7 +122,10 @@ ask as well.
 
 The mod updates itself. While you play it looks for a new version here on GitHub and loads it, but
 never during a match. When you close the game it is installed, which takes a few seconds. Your
-friends and your code stay. Versions before 0.4.0 can't do this: run the new setup program once.
+friends and your code stay.
+
+**You have 0.3.0 or older?** Those can't update themselves. Close the game, run the new setup program
+and press **Update** once.
 
 - To look for one yourself: setup program, **Options**, **Check for updates**. After an update, open the
   setup program with `pes19-online\PES19-Online.exe` in your game folder.
@@ -130,8 +136,8 @@ friends and your code stay. Versions before 0.4.0 can't do this: run the new set
 - A file is installed only if it is exactly the one that the release describes (size and SHA-256).
 - If your game is in a folder that Windows protects, like *Program Files*, updates are not installed by
   themselves. Open the setup program from time to time.
-- You and your friends need versions that play together. If one of you has an older one that doesn't,
-  the game says so.
+- If a friend's version is too old to play with yours, or yours with theirs, the game says who has to
+  update. The friends list shows it as well.
 
 </details>
 
@@ -157,7 +163,7 @@ removes both. No file of the game is ever changed.
 
 1. Start the game and open **Online**.
 2. Choose **Create Match Room** for 1 v 1, or **Team Play Lobby**.
-3. Your friends are listed there. Choose **HOST A MATCH** or one of them.
+3. You see who is online. Choose **HOST A MATCH**.
 4. Create a match room and wait.
 
 </td>
@@ -172,12 +178,12 @@ removes both. No file of the game is ever changed.
 <tr valign="top">
 <td>
 
-**First time with this friend?** Choose **+ NEW FRIEND: COPY MY CODE** and paste the code to them in any chat.
+**First time with this friend?** Choose **+ NEW FRIEND: COPY MY CODE** and paste the code to them in any chat. As long as your list is empty, the card copies your code by itself.
 
 </td>
 <td>
 
-**First time with this friend?** Copy the code from the chat before you choose **Join**.
+**First time with this friend?** Copy the code from the chat, then choose **Join**. The friend is saved, and if they are hosting you go straight to them.
 
 </td>
 </tr>
@@ -208,6 +214,12 @@ in a real match yet.
 
 </details>
 
+### Playing alone
+
+Switch on **Offline mode** on the first page of the setup program. The game then starts without
+connecting, so you don't wait. It shows one message about the network: press OK. Your friends can't
+join you until you switch it off again.
+
 ## Friends
 
 A code is needed once. From then on you are in each other's list: behind **Host** and **Join** in
@@ -229,6 +241,10 @@ The list is kept in `%APPDATA%\PES19 Online\friends.json`. That file is also you
 don't share it.
 
 ## Connection
+
+When a packet gets lost on the way, a match stands still for a moment and then runs too fast to catch
+up. With a direct line between two PCs, the mod sends every packet twice, and three times on a bad
+line, so a lost one is rarely missed.
 
 After an online match, the first page of the setup program shows how the line to your friend was:
 the delay, how much was lost on the way, and whether the match went **straight to your friend** or
@@ -267,24 +283,24 @@ tell when both of you have the same patch.
 
 ## What works
 
-This is a young project. Here is what has really been tried.
+This is a young project. Here is what has really been tried, as of version 0.6.0.
 
 <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> Works &nbsp;&nbsp; <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> Partly proven &nbsp;&nbsp; <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> Not tried yet
 
 | Status | What | How it was tried |
 |:-:|:--|:--|
 | <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> | Host, friend code, Join, a full 1 v 1 match, back to the room | In the real game, two copies on one PC |
-| <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> | A full 1 v 1 match with a friend on another network | With 0.4.1, from kick-off to the final whistle |
+| <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> | Full 1 v 1 matches with a friend on another network | Two matches with 0.4.1, from kick-off to the final whistle |
 | <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> | Friends list, who is online | In the real game, two copies on one PC |
 | <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> | Edits put away and brought back, also when the game is killed | In the real game, with one edited player |
 | <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> | Install, update, uninstall | Afterwards the game folder was identical to before |
-| <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Friends behind Host | Used to host that match; not every row tried |
+| <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Friends behind Host | Used to host a match with a friend; not every row tried |
 | <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Team match | In the real game, two copies on one PC, up to the 80th minute and always the same picture. More players only in a simulation |
 | <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Team match with friends far away | Full speed in a simulation with up to 290 ms there and back and 3% of the packets lost. Not in the real game yet |
-| <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Updates by itself | The public 0.5.0 updated itself to 0.6.0 from GitHub, in a folder that only looks like the game's |
-| <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Online matches at Game Speed +2 | 0.3.0 to 0.4.1 changed only the start of a match, so it still ran at 0. Fixed in 0.5.0 and checked with the game's own speed code, outside of a match |
-| <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Lost packets repaired (new in 0.6.0) | With two copies of the helper on one PC and 3% thrown away on purpose. How much it helps a match is only simulated |
-| <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Offline mode (new in 0.5.0) | Automatic tests only, not in the real game yet |
+| <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Updates by itself | 0.5.0 updated itself to 0.6.0 from this page, in a test folder instead of a real game |
+| <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Online matches at Game Speed +2 | Checked with the game's own speed code, outside of a match. Needs 0.5.0 or newer |
+| <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Lost packets repaired | With two copies of the helper on one PC and 3% thrown away on purpose. How much it helps a match is only simulated |
+| <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Offline mode | Automatic tests only, not in the real game yet |
 | <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Rematch in a team room, a player leaving in the middle | Not tried yet |
 | <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Watching a match | Not tried yet |
 
@@ -305,11 +321,19 @@ flowchart LR
     B <== "encrypted, straight or over a relay" ==> C
 ```
 
-Windows loads `winhttp.dll` together with the game. It changes the Online page in memory,
-points the names of Konami's closed servers to your own PC and starts a helper program that
-answers in their place. The helpers of two friends find each other by friend code and carry the
-match between them with [iroh](https://www.iroh.computer): directly where the routers
-allow it, otherwise through iroh's public relay servers.
+Windows loads the mod's `winhttp.dll` together with the game. It only changes things in memory:
+
+- **The Online page** gets the three cards.
+- **The names of Konami's closed servers** lead to your own PC, where a helper program answers in
+  their place.
+- **The speed of online matches** is set to +2. Your own setting for offline matches stays.
+
+The helpers of two friends find each other by friend code and carry the match between them with
+[iroh](https://www.iroh.computer): directly where the routers allow it, otherwise through iroh's
+public relay servers.
+
+In offline mode the Online page and the speed stay as the game has them, and the names of Konami's
+servers lead nowhere, so the game doesn't wait for an answer.
 
 The mod does not get anybody past a login or copy-protection check, and this repository contains
 no files of the game. What is known about the protocol is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
