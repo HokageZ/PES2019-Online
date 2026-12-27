@@ -8,12 +8,13 @@ import unittest
 
 from pes19 import friends as f
 from pes19.friends import Friends, make_code, player_id, read_code
-from pes19.server import (CODE_NAME, CODE_ROW, FRIEND_ROWS, HOST, HOST_NAME, HOST_ROW, JOIN, RESTART_NAME, RESTART_ROW, WHY_NAME,
-                          WHY_ROW, Server, lobby_name)
+from pes19.server import (CODE_NAME, CODE_ROW, FRIEND_ROWS, HOST, HOST_NAME, HOST_ROW, HOST_TEAM, JOIN, JOIN_TEAM, RESTART_NAME,
+                          RESTART_ROW, WHY_NAME, WHY_ROW, Server, lobby_name)
 from pes19.presence import State
 from pes19.stock import StockRule
 from pes19.tunnel import HEAD, ME, NOWHERE, pack_address, port_of
 
+from . import test_relay
 from .helpers import CHALLENGE, EDITED, STOCK, ServerCase, schema_problems, settle
 from pes19.client import SimulatedPlayer
 
@@ -165,13 +166,13 @@ class HostAndJoin(ServerCase):
         self.assertEqual(reply["lobby_list_num"], len(reply["lobby_list"]))
         return [r["name"] for r in reply["lobby_list"]]
 
-    async def together(self):
+    async def together(self, kind=JOIN):
         """host hosts, guest joins with the copied code; both are in the room list."""
         self.guest = await self.pc("guest")
         host, guest = await self.game(self.server), await self.game(self.guest)
         self.assertEqual(await self.pick(host, HOST_ROW), "NOERR")
         self.guest.clipboard.text = "come: " + self.server.clipboard.text
-        self.guest.choice = lambda: JOIN
+        self.guest.choice = lambda: kind
         self.assertEqual(await self.pick(guest, CODE_ROW), "NOERR")
         return host, guest
 
@@ -323,6 +324,66 @@ class HostAndJoin(ServerCase):
         self.assertEqual(await self.names(guest), [f"New {pc.clipboard.text[6:10]} - OFFLINE", CODE_NAME])
         await self.told(guest, FRIEND_ROWS, "YOUR FRIEND IS OFFLINE")
         self.assertEqual(pc.friends.secret_of(b"z" * 32), b"s" * 10)
+
+    async def test_join_opens_the_kind_of_lobby_the_friend_is_in(self):
+        pc, asked = await self.pc("guest"), []
+        pc.choice, pc.join_team, self.server.choice = lambda: JOIN, asked.append, lambda: HOST_TEAM
+        host, guest = await self.game(self.server), await self.game(pc)
+        await self.pick(host, HOST_ROW)
+        pc.clipboard.text = self.server.clipboard.text
+        self.assertEqual(await self.names(guest), ["host - HOSTING TEAM"])
+        await self.told(guest, FRIEND_ROWS, "YOUR FRIEND IS READY FOR YOU")            # the guest's game is in the other kind
+        self.assertEqual(asked, [True, True])                                          # once the list said it, once the host
+        self.assertEqual(len([s for s in self.server._sessions if s.friend]), 0)
+        pc.choice = lambda: JOIN_TEAM
+        self.assertEqual(await self.names(guest), ["host - HOSTING TEAM", CODE_NAME])
+        self.assertEqual(await self.pick(guest, FRIEND_ROWS), "NOERR")
+        self.assertEqual(len([s for s in self.server._sessions if s.friend]), 1)
+        await guest.menu.ask("CMD_LEAVE_LOBBY")
+        self.server.choice = lambda: HOST                                              # and back again
+        await self.told(guest, FRIEND_ROWS, "YOUR FRIEND IS READY FOR YOU")
+        self.assertEqual(asked, [True, True, False])
+
+    async def test_a_team_room_with_its_relay(self):
+        self.server.choice = lambda: HOST_TEAM
+        host, guest = await self.together(JOIN_TEAM)
+        for player in (host, guest):
+            self.assertEqual((await player.menu.ask("CMD_GET_GAMERELAY"))["result"], "ERR_NOTINROOM")
+        room = (await host.menu.ask("CMD_CREATEJOIN_ROOM", pid=host.pid, name="x", max_players=22, match_type="MULTI",
+                                    use_original_player="YES"))["room_id"]
+        self.assertEqual((await guest.menu.ask("CMD_JOIN_ROOM_NTL", room_id=room, password=""))["result"], "NOERR")
+        games = []
+        for player, server in ((host, self.server), (guest, self.guest)):
+            relay = (await player.menu.ask("CMD_GET_GAMERELAY"))["gamerelay"]
+            self.assertEqual((relay["ip_addr"], relay["port"]), server.door.place)     # each on their own PC
+            port = await Port.open()
+            game = test_relay.Game(lambda p, port=port, relay=relay: port.transport.sendto(p, (relay["ip_addr"], relay["port"])),
+                                   asyncio.get_running_loop().time)
+            port.datagram_received = lambda data, sender, game=game: game.received(data)
+            games.append(game)
+
+        async def ticks(count=8):
+            for _ in range(count):
+                for game in games:
+                    game.tick()
+                await asyncio.sleep(0.02)
+        await ticks()
+        for game in games:
+            game.open(5, 9, 14)
+        await ticks()
+        self.assertEqual([g.got[5][-1].hex() for g in games], ["00c182", "0081c2"])
+        games[1].say(9, b"\xfa")
+        games[0].say(14, (0x8000 | 2 << 9).to_bytes(2, "big") + b"hello")
+        await ticks()
+        self.assertEqual([g.got[9] for g in games], [[b"\x10\xfa"]] * 2)
+        self.assertEqual(games[1].got[14], [b"\x40\x10hello"])
+        self.assertEqual(self.guest.relays, {})                                        # one relay, the host's
+        await guest.menu.close()                                                       # their game crashes
+        games.pop()
+        await ticks()
+        self.assertEqual(games[0].got[5][-1].hex(), "00c1")
+        await host.menu.ask("CMD_LEAVE_ROOM", room_id=room)
+        self.assertEqual(self.server.relays, {})
 
     async def test_who_is_listed_first(self):
         me = self.server.presence

@@ -15,6 +15,7 @@ class State:
     state: str = OFFLINE
     players: int = 0                  # in their room, and how many fit
     size: int = 0
+    team: bool = False                # is it a team room
     when: float = field(default_factory=time.monotonic)
 
 
@@ -35,6 +36,11 @@ class Presence:
         rows = [(a, name, self.of(a)) for a, name in self.friends.known.items()]
         return sorted(rows, key=lambda row: (ORDER.index(row[2].state), row[1].casefold()))
 
+    def join_team(self):
+        """Is there nobody to join but friends with a team room?"""
+        hosting = [s.team for a, s in self.states.items() if s.state == HOSTING and a in self.friends.known]
+        return bool(hosting) and all(hosting)
+
     async def ask(self, address, timeout=10):
         """One question to one PC. No answer means offline."""
         state = State()
@@ -49,12 +55,13 @@ class Presence:
             if reply and reply.get("result") == "NOERR":
                 self.friends.remember(address, reply.get("name"))
                 state = State(reply.get("state") if reply.get("state") in ORDER else ONLINE,
-                              number(reply.get("players")), number(reply.get("size")))
+                              number(reply.get("players")), number(reply.get("size")), reply.get("team") is True)
         except (ConnectionError, TimeoutError):
             pass
         state.when = time.monotonic()
         if address in self.friends.known:
-            changed = self.of(address).state != state.state
+            old = self.of(address)
+            changed = (old.state, old.team) != (state.state, state.team)
             self.states[address] = state
             if changed:
                 self.on_change()

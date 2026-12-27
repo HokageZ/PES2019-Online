@@ -61,6 +61,10 @@ class Game:
     def choice(self):
         return struct.unpack_from("<i", self._shared)[0]
 
+    def join_team(self, team):
+        """Which kind of lobby the Join card leads to from now on."""
+        struct.pack_into("<i", self._shared, 4, team)
+
 
 async def patiently(start, seconds=20):
     """The helper of a game that was closed a moment ago may still hold the ports."""
@@ -83,7 +87,7 @@ async def serve(friends_path, ended, game=None, clean=lambda: True, restart=None
                     StockRule(CHALLENGE), None, friends, None, clipboard(), clean)
     server.restart = restart
     if game:
-        server.choice = game.choice
+        server.choice, server.join_team = game.choice, game.join_team
     server.node = node(friends.key, server.welcome)
     await server.node.start()
     stun = Stun(hosts=(HERE, also(HERE)), report=ME)

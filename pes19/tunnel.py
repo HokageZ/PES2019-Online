@@ -19,6 +19,7 @@ log = logging.getLogger("pes19")
 HERE = "127.0.0.1"                # where the game really listens
 ME, BELOW, ABOVE = "127.0.0.5", "127.0.0.1", "127.0.0.9"
 HEAD = struct.Struct(">II")       # from player, to player
+RELAY = 0                         # stands for the relay of the room both are in
 
 
 def pack_address(host, port):

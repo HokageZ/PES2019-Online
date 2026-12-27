@@ -1,10 +1,10 @@
-// The game's Online page: only Host and Join.
+// The game's Online page: only Host, Host a team match and Join.
 //
 // The page is a table of seven tiles in the game's memory, never in its files. A small
-// routine copies the table each time the page opens. We put our two tiles first and make
-// the routine copy two. Both lead to the game's Friendly Match Lobby, whose list of lobbies
-// the helper fills; it asks which tile was pressed. All of this is for one version of the
-// game, and every place is checked before anything changes.
+// routine copies the table each time the page opens. We put our three tiles first and make
+// the routine copy three. They lead to the game's Friendly Match Lobby and Team Play Lobby,
+// whose list of lobbies the helper fills; it asks which tile was pressed. All of this is for
+// one version of the game, and every place is checked before anything changes.
 #pragma once
 
 struct GameText {                  // how the game stores a short text
@@ -25,8 +25,9 @@ static const DWORD kVersion = 0x5bad5408;      // PES2019.exe 1.02.00, by the ti
 enum : DWORD { kTable = 0x2f30560, kCopyCount = 0x99a4d72, kToldCount = 0x99a4e30, kPress = 0x22ffd30, kPressCode = 0xdb6640 };
 
 // In every language the game has: "Create Match Room", "Create a Match Room and play a non-ranked
-// online match", "Join", "Choose which Match Room you want to join".
+// online match", "Join", "Choose which Match Room you want to join". "Team Play Lobby" keeps its own.
 enum : DWORD { kHost = 505 << 16 | 50, kAboutHost = 200 << 16 | 386, kJoin = 103 << 16 | 74, kAboutJoin = 120 << 16 | 303 };
+enum : DWORD { kFriendlyLobby = 47, kTeamLobby = 48 };        // where a tile leads
 
 static bool same(const GameText& text, const char* wanted) {
     return text.length == strlen(wanted) && text.room == 15 && !memcmp(text.here, wanted, text.length);
@@ -47,8 +48,9 @@ static bool right_version() {
     return nt->FileHeader.TimeDateStamp == kVersion;
 }
 
-// What the helper reads: 1 after Host, 2 after Join.
-static volatile LONG* g_choice;
+// Shared with the helper. g_choice is for it: 1 after Host, 2 after Join, 3 and 4 the same for the
+// Team Play Lobby. g_join_team is from it: whether Join should lead to the Team Play Lobby.
+static volatile LONG *g_choice, *g_join_team;
 
 static bool (*g_press)(BYTE*);
 
@@ -56,8 +58,12 @@ static bool my_press(BYTE* action) {
     // The action points at the event text inside its tile.
     auto event = *reinterpret_cast<BYTE**>(action + 0x18);
     auto tile = reinterpret_cast<const Tile*>(event - offsetof(Tile, event));
-    if (event && !strcmp(reinterpret_cast<char*>(event), "freelobby") && same(tile->event, "freelobby"))
-        *g_choice = tile->title == kJoin ? 2 : 1;
+    if (event && !strcmp(reinterpret_cast<char*>(event), "freelobby") && same(tile->event, "freelobby")) {
+        bool join = tile->title == kJoin;
+        auto& mode = *reinterpret_cast<DWORD*>(action + 0x24);
+        if (join) mode = *g_join_team ? kTeamLobby : kFriendlyLobby;
+        *g_choice = (join ? 2 : 1) + (mode == kTeamLobby ? 2 : 0);
+    }
     return g_press(action);
 }
 
@@ -70,18 +76,20 @@ static bool change_online_page() {
     BYTE *copy = game() + kCopyCount, *told = game() + kToldCount;
     auto press = reinterpret_cast<BYTE**>(game() + kPress);
     if (copy[-1] != 0xbd || *copy != 7 || told[-1] != 0x45 || *told != 7 || *press != game() + kPressCode) return false;
+    if (tiles[5].mode != kFriendlyLobby || tiles[6].mode != kTeamLobby) return false;
 
     std::swap(tiles[0], tiles[5]);
     std::swap(tiles[1], tiles[6]);
     tiles[0].title = kHost;
     tiles[0].about = kAboutHost;
-    tiles[1].title = kJoin;
-    tiles[1].about = kAboutJoin;
-    tiles[1].event = tiles[0].event;
-    tiles[1].mode = tiles[0].mode;
+    tiles[1].event = tiles[0].event;               // the tile's effect on the page, the same for all three
+    tiles[2].title = kJoin;
+    tiles[2].about = kAboutJoin;
+    tiles[2].event = tiles[0].event;
+    tiles[2].mode = tiles[0].mode;
     g_press = reinterpret_cast<bool (*)(BYTE*)>(*press);
     put(press, reinterpret_cast<BYTE*>(my_press));
-    put<BYTE>(copy, 2);
-    put<BYTE>(told, 2);
+    put<BYTE>(copy, 3);
+    put<BYTE>(told, 3);
     return true;
 }

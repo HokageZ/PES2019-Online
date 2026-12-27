@@ -5,11 +5,14 @@ import itertools
 from dataclasses import dataclass, field
 
 MAX_ROOMS = 50
-MAX_PEOPLE = 8                    # in one room: players and spectators together
-# The numbers a player can hold on each side: up to four play, two against two.
-# Everyone else in the room is what the game calls a watcher: a spectator.
+# The game has two kinds of room. In a team room several people play in each team.
+# People in one room, with those who do not play; and the numbers a player can hold on each side.
+# In a team room everyone who is ready says AWAY, and the games agree on the sides later.
+TEAM = "MULTI"
+MOST = {TEAM: 22, "": 8}
+ODD, EVEN = tuple(range(1, 23, 2)), tuple(range(2, 23, 2))
+SIDES = {TEAM: {"HOME": ODD + EVEN, "AWAY": EVEN + ODD}, "": {"HOME": (1, 3), "AWAY": (2, 4)}}
 WATCHING = -1        # the game takes every number from 0 for a player who is ready
-SIDES = {"HOME": (1, 3), "AWAY": (2, 4)}
 # What the game itself sends for a new room nobody changed the settings of.
 DEFAULT_ENV = {"cpuLevel": "HARDEST", "gametime": 10, "injury": "YES", "ball_type": 20,
                "exGame": "NO", "pkOnOff": "NO", "substitution": 3, "limitTime": "MIDDLE"}
@@ -59,8 +62,8 @@ class Member:
 
 
 class Room:
-    def __init__(self, room_id, place, name, password, max_players, options=OPTIONS):
-        self.id, self.place, self.name = room_id, place, name
+    def __init__(self, room_id, place, name, password, max_players, options=OPTIONS, kind=""):
+        self.id, self.place, self.name, self.kind = room_id, place, name, kind
         self.password, self.max_players = password, max_players
         self.members = {}
         self.owner = 0
@@ -83,13 +86,14 @@ class Room:
         return bool(self.members)
 
     def take_side(self, pid, side):
-        if not isinstance(side, str) or side not in SIDES:
+        sides = SIDES[self.kind]
+        if not isinstance(side, str) or side not in sides:
             raise GameError("ERR_INVALIDARG")
         me = self.members[pid]
         if me.side == side:
             return
         taken = {m.game_no for m in self.members.values()}
-        free = [number for number in SIDES[side] if number not in taken]
+        free = [number for number in sides[side] if number not in taken]
         if not free:
             raise GameError("ERR_ENTRYISFULL")
         me.side, me.game_no = side, free[0]
@@ -157,15 +161,15 @@ class Hall:
         if len(self.rooms) >= MAX_ROOMS:
             raise GameError("ERR_ROOMTOOMANY")
         players = message.get("max_players", 2)
-        if isinstance(players, bool) or not isinstance(players, int) or not 2 <= players <= MAX_PEOPLE:
+        kind = TEAM if message.get("match_type") == TEAM else ""
+        if isinstance(players, bool) or not isinstance(players, int) or not 2 <= players <= MOST[kind]:
             raise GameError("ERR_INVALIDARG")
-        # "Original" players are edited or home-made ones: never allowed here.
-        if message.get("use_original_player", "NO") != "NO":
-            raise GameError("ERR_PARAMCHECK_FAILED")
+        # use_original_player asks for edited or home-made players. Team rooms do by default. Nobody
+        # has any online, so the answer is not "no" but a room without them, see Room.row.
         room = Room(next(self._ids), place, text(message.get("name"), 32),
                     text(message.get("password", ""), 32, empty_ok=True), players,
                     {k: message[k] if isinstance(message.get(k), type(v)) and len(str(message[k])) <= 16 else v
-                     for k, v in OPTIONS.items()})
+                     for k, v in OPTIONS.items()}, kind)
         self.rooms[room.id] = room
         return room
 

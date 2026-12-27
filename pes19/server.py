@@ -10,16 +10,18 @@ from dataclasses import dataclass, field
 
 from . import mpack, ncl
 from .friends import player_id, read_code
-from .lobby import ADDRESS_FIELDS, GameError, Hall, address, text
+from .lobby import ADDRESS_FIELDS, TEAM, GameError, Hall, address, text
 from . import presence
 from .local import PAGES, PAGES_PORT
+from .relay import Door, Relay
 from .stock import StockRule
 from .windows import country
-from .tunnel import HEAD, HERE, Tunnel, port_of
+from .tunnel import HEAD, HERE, RELAY, Tunnel, port_of
 
 log = logging.getLogger("pes19")
 
 OK = "NOERR"
+OTHER = "ERR_DIFFLOBBY"           # between PCs only: the friend's game is in the other kind of lobby
 NOT_STOCK = "ERR_PARAMCHECK_FAILED"
 # All that works before login. Everything else is refused, so a feature added
 # later cannot forget to ask who is there.
@@ -54,6 +56,9 @@ NOTHING = {
     "CMD_GET_DMM_NOTIFICATION": {"info_list": [], "info_list_num": 0},
     "CMD_GET_IS_JOIN_COOP_ROOM": {"is_join_coop_room": ""},
     "CMD_GET_GAMERELAY_QUALITYCHECKLIST": {"quality_check_data_list": []},
+    "CMD_SET_GAMERELAY_ERROR": {},
+    "CMD_GET_POSITION_RATING": {"pos_rating_list": [], "total_position_rating": 0, "total_position_match_num": 0},
+    "CMD_GET_ROOM_BESTPLAYER": {"position_best_player": []},
     # around a match; the games agree on everything between themselves
     "CMD_GET_PLAYER_PARAMETERLIST": {"param_playerlist": ""},      # "" = play with what the game has
     **dict.fromkeys((
@@ -69,13 +74,16 @@ SHARED = {
     "CMD_CREATEJOIN_ROOM", "CMD_JOIN_ROOM_NTL", "CMD_REQWATCHL_ROOMPLAYERLIST_NTL", "CMD_LEAVE_ROOM",
     "CMD_SET_ROOM_OPTION", "CMD_SET_GAMEENV", "CMD_ENTRY_GAME", "CMD_LEAVE_GAME", "CMD_CHECK_CHEAT",
     "CMD_SEND_IPANDPORT_NTL", "CMD_GET_IPANDPORT_NTL", "CMD_SEND_TEXTCHAT", "CMD_SEND_SYSTEM_NOTICE", "CMD_SEND_NOTICE",
+    # in a team room
+    "CMD_GET_GAMERELAY", "CMD_SET_GAMERELAY_ERROR", "CMD_GET_ENTRY_GAME", "CMD_GET_ROOM_BESTPLAYER", "CMD_GET_POSITION_RATING",
 }
 PUSHED = {"CMD_WATCH_ENTRY_GAME", "CMD_WATCH_ROOMSTATE", "CMD_WATCH_DECIDE_GAMEENV", "CMD_WATCH_TEXTCHAT",
           "CMD_WATCH_SYSTEM_NOTICE", "CMD_WATCH_NOTICE"}
-# The game's Online page has two cards, Host and Join (addon/menu.h). Both open its lobby
-# list, and these are the rows in it. A list with one row is never shown: the game takes that row.
-HOST, JOIN = 1, 2
-HOST_ROW, CODE_ROW, RESTART_ROW, WHY_ROW, FRIEND_ROWS = 1, 2, 3, 4, 10
+# The game's Online page has three cards (addon/menu.h): host a match of two, host a team match, join.
+# All open its lobby list, and these are the rows in it. A list with one row is never shown: the game
+# takes that row. The game has two kinds of lobby, and Join has to lead to the one the friend is in.
+HOST, JOIN, HOST_TEAM, JOIN_TEAM = 1, 2, 3, 4
+HOST_ROW, RESTART_ROW, WHY_ROW, FRIEND_ROWS, CODE_ROW = 1, 3, 4, 10, 1000     # the game sorts by this number
 HOST_NAME, CODE_NAME, RESTART_NAME, WHY_NAME = ("HOST: COPY MY FRIEND CODE", "+ ADD FRIEND: COPIED CODE",
                                                 "RESTART WITH NORMAL PLAYERS", "WHY? ABOUT MY EDITED PLAYERS")
 
@@ -98,6 +106,8 @@ OWN_CODE = notice("THAT IS YOUR OWN CODE", "Copy the code your friend sent you. 
 AWAY = notice("YOUR FRIEND IS OFFLINE", "They are saved in your list. When they have started the game and chosen Host, go back and "
               "choose Join again.")
 NOT_HOSTING = notice("YOUR FRIEND IS NOT HOSTING YET", "They are online. Ask them to choose Host. Then go back and choose Join again.")
+OTHER_KIND = notice("YOUR FRIEND IS READY FOR YOU", "Go back and choose Join once more. They host the other kind of match, and the "
+                    "game now knows which one.")
 OLD_CODE = notice("THIS CODE IS NOT VALID ANY MORE", "Ask your friend for a new one: they get it when they choose Host.")
 FULL = notice("YOUR FRIEND'S LOBBY IS FULL", "Go back and try again later.")
 EDITED = notice("YOU HAVE EDITED PLAYERS", "Online everyone plays with the normal players. Go back and choose Restart: the game opens again "
@@ -191,15 +201,18 @@ class Server:
         self.data_dir = data_dir
         self.friends, self.node, self.clipboard, self.clean = friends, node, clipboard, clean
         self.pages_port = PAGES_PORT
-        self.choice = lambda: 0        # HOST or JOIN: the card pressed last on this PC, 0 if unknown
+        self.choice = lambda: 0        # HOST, JOIN...: the card pressed last on this PC, 0 if unknown
+        self.join_team = lambda team: None        # tells the game which kind of lobby Join has to open
         self.restart = None            # restart() starts the game again without edited players
         self.tunnel = Tunnel(self._carry)
+        self.door = Door(self._to_relay)
+        self.relays = {}               # team room -> its relay, on the host's PC
         self.ports = {}
         self._servers, self._tasks = [], set()
         self._sessions = set()
         self._pids = {}
         self._outbox = []
-        self.presence = presence.Presence(friends, lambda *call: self.node.dial(*call)) if friends else None
+        self.presence = presence.Presence(friends, lambda *call: self.node.dial(*call), self._friend_changed) if friends else None
         self.hall = Hall(self.config["lobbies"])
         self.on_change = lambda: None  # called when anything below may have changed
         self.waiting = {}              # refused names -> address, for the host to allow
@@ -213,6 +226,8 @@ class Server:
             self._servers.append(server)
             self.ports[role] = server.sockets[0].getsockname()[1]
             log.info("%s server on %s:%d", role, self.config["listen"], self.ports[role])
+        if self.friends:
+            await self.door.open(self.config["listen"])
 
     async def stop(self):
         for server in self._servers:
@@ -222,6 +237,9 @@ class Server:
         if self.presence:
             self.presence.stop()
         self.tunnel.forget()
+        self.door.close()
+        for room in list(self.relays):
+            self.relays.pop(room).close()
         await asyncio.gather(*(s.wait_closed() for s in self._servers))
 
     async def _client(self, role, reader, writer):
@@ -314,6 +332,8 @@ class Server:
         value = {k: self._stand_ins(session, v) for k, v in value.items()}
         if "pid" in value and "ntl_nat_type" in value:
             value.update(session.address if value["pid"] == session.pid else self.tunnel.address(value["pid"]))
+        if "gamerelay_index" in value and "ip_addr" in value:
+            value["ip_addr"], value["port"] = self.door.place
         return value
 
     # --- friends --------------------------------------------------------
@@ -323,7 +343,11 @@ class Server:
         room = next((s.room for s in self._sessions if s.room and not s.friend), None)
         away = any(s.remote for s in self._sessions)
         state = presence.PLAYING if away or room and room.playing() else presence.HOSTING if self._hosting() else presence.ONLINE
-        return {"state": state, "players": len(room.members) if room else 0, "size": room.max_players if room else 0}
+        return {"state": state, "players": len(room.members) if room else 0, "size": room.max_players if room else 0,
+                "team": state != presence.ONLINE and self.choice() == HOST_TEAM}
+
+    def _friend_changed(self):
+        self.join_team(self.presence.join_team())
 
     def _hosting(self):
         return any(s.place and not s.friend and not s.remote for s in self._sessions)
@@ -339,11 +363,37 @@ class Server:
         source, target = HEAD.unpack_from(packet) if len(packet) >= HEAD.size else (0, 0)
         if sender and source != sender.pid:
             return
+        if sender and target == RELAY:
+            if relay := self._relay(sender):
+                relay.received(sender.pid, packet[HEAD.size:],
+                               lambda answer: sender.link.send_packet(HEAD.pack(RELAY, sender.pid) + answer))
+            return
         for session in self._sessions:
             if session.remote and not sender:                  # we play at a friend's: they know the way
                 session.remote.send_packet(packet)
             elif session.pid == target and session.role == "menu" and session.place:
                 session.link.send_packet(packet) if session.friend else self.tunnel.received(packet)
+
+    # Team matches go through a relay on the host's PC, see relay.py.
+
+    def _relay(self, session):
+        room = session.room
+        return self.relays.setdefault(room.id, Relay()) if room and room.kind == TEAM else None
+
+    def _to_relay(self, packet):
+        """From the game on this PC. The room may be here or at a friend's."""
+        for session in [s for s in self._sessions if not s.friend]:
+            if session.remote:
+                session.remote.send_packet(HEAD.pack(session.pid, RELAY) + packet)
+            elif relay := self._relay(session):
+                relay.received(session.pid, packet, self.door.deliver)
+
+    def _from_host(self, packet):
+        """For the game on this PC, from the friend whose room it is in."""
+        if packet[:4] == bytes(4):
+            self.door.deliver(packet[HEAD.size:])
+        else:
+            self.tunnel.received(packet)
 
     async def welcome(self, channel):
         """A friend's PC called: serve its game like one of ours until the line closes."""
@@ -366,10 +416,11 @@ class Server:
             return channel.close()
         result = "ERR_NOTREGISTERED" if not self.friends.admits(channel.peer, secret) else \
             "ERR_LOBBYNOTFOUND" if not self._hosting() else \
+            OTHER if (hello.get("team") is True) != self.about()["team"] else \
             "ERR_LOBBYUSERMAX" if len(self._sessions) >= self.config["max_connections"] else OK
         log.info("a friend's PC called -> %s", result)
         if result != OK:
-            channel.send({"msgid": "HELLO", "result": result})
+            channel.send({"msgid": "HELLO", "result": result, "team": self.about()["team"]})
             return channel.close()
         for old in [s for s in self._sessions if s.friend == channel.peer]:
             self._drop(old)
@@ -415,7 +466,7 @@ class Server:
             if str(error) == "ERR_NOTREGISTERED":              # a wrong code, or they removed us
                 self.friends.forget(friend, block=False)
             self._enter_own(session, {"ERR_NOTREGISTERED": OLD_CODE, "ERR_LOBBYUSERMAX": FULL,
-                                      "ERR_LOBBYNOTFOUND": NOT_HOSTING}.get(str(error), AWAY))
+                                      "ERR_LOBBYNOTFOUND": NOT_HOSTING, OTHER: OTHER_KIND}.get(str(error), AWAY))
 
     def _save_copied(self):
         """A friend's code on the clipboard is saved as soon as the friends list opens. The friend, if they are new."""
@@ -430,7 +481,7 @@ class Server:
         if new and self.presence.of(new).state == presence.HOSTING:
             listed, more = [row for row in listed if row[0] == new], []          # one row: the game goes straight in
         session.rows = {FRIEND_ROWS + i: friend for i, (friend, _, _) in enumerate(listed)}
-        return self._rows([self._row(FRIEND_ROWS + i, lobby_name(name, at.state), at.players, at.size or 2)
+        return self._rows([self._row(FRIEND_ROWS + i, lobby_name(name, at.state + (" TEAM" if at.team else "")), at.players, at.size or 2)
                            for i, (_, name, at) in enumerate(listed)] + more)
 
     @staticmethod
@@ -447,7 +498,7 @@ class Server:
         except ConnectionError as error:
             log.info("%s", error)
             raise GameError("away") from error
-        channel.send({"msgid": "HELLO", "name": self.friends.name, "secret": secret.hex(), "player_hash": session.hashes[0],
+        channel.send({"msgid": "HELLO", "team": self.choice() == JOIN_TEAM, "name": self.friends.name, "secret": secret.hex(), "player_hash": session.hashes[0],
                       "entry_hash": session.hashes[1], "param_check_sum": session.sums[0],
                       "entry_check_sum": session.sums[1], **private(session.address)})
         try:
@@ -456,10 +507,12 @@ class Server:
             reply = None
         if not reply or reply.get("result") != OK:
             channel.close()
+            if reply and reply.get("result") == OTHER:
+                self.join_team(reply.get("team") is True)
             raise GameError(str(reply.get("result")) if reply else "away")
         self.friends.remember(friend, reply.get("name"))
         session.remote = channel
-        channel.on_packet = self.tunnel.received
+        channel.on_packet = self._from_host
         self._tasks.add(task := asyncio.create_task(self._from_friend(session, channel)))
         task.add_done_callback(self._tasks.discard)
 
@@ -644,7 +697,7 @@ class Server:
                                for i, name in self.hall.lobbies.items()])
         if self.restart and not self.clean():
             return self._rows([self._row(RESTART_ROW, RESTART_NAME), self._row(WHY_ROW, WHY_NAME)])
-        if self.choice() == JOIN:
+        if self.choice() in (JOIN, JOIN_TEAM):
             return {"": self._friends_list(session)}
         return self._rows([self._row(HOST_ROW, HOST_NAME)])
 
@@ -795,6 +848,12 @@ class Server:
     def do_get_entry_game(self, session, message):
         return self._room(session).entries()
 
+    def do_get_gamerelay(self, session, message):
+        """Team rooms only. Each PC tells its own game the address of its own door, see _stand_ins."""
+        if self._room(session).kind != TEAM or not self.friends:
+            raise GameError("ERR_SERVERNOTREADY")
+        return {"gamerelay": {"gamerelay_index": 0, "ip_addr": "", "port": 0, "grid": 0}, "game_sycom": "0"}
+
     def do_send_ipandport_ntl(self, session, message):
         self._moved(session, message)
         if session.room:
@@ -922,8 +981,11 @@ class Server:
             return
         session.lists.pop(PLAYER_LIST, None)
         new_owner = room.leave(session.pid)
+        if relay := self.relays.get(room.id):
+            relay.left(session.pid)
         if not room.members:
             del self.hall.rooms[room.id]
+            self.relays.pop(room.id, None)
             self._room_changed(room, "DEL")
             return
         self._member_changed(room, session.pid, "DEL")

@@ -263,8 +263,9 @@ static void start_helper() {
     sprintf_s(name, "PES19-Online-%lu", me);
     HANDLE shared = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 64, name);      // both sides keep it open
     g_choice = shared ? static_cast<volatile LONG*>(MapViewOfFile(shared, FILE_MAP_WRITE, 0, 0, 64)) : nullptr;
-    static LONG nowhere;
-    if (!g_choice) g_choice = &nowhere;
+    static LONG nowhere[2];
+    if (!g_choice) g_choice = nowhere;
+    g_join_team = g_choice + 1;
     std::wstring program = g_folder + L"\\PES19-Online.exe", command = L"\"" + program + L"\" --helper " + std::to_wstring(me);
     STARTUPINFOW how{sizeof how};
     PROCESS_INFORMATION made{};
@@ -281,7 +282,7 @@ static DWORD WINAPI work(void*) {
     bool menu = !right_version();
     if (menu) say("this is another version of the game; the Online page stays as it is");
     for (int i = 0; i < 600; i++) {                // the program may still be unpacking itself
-        if (!menu && (menu = change_online_page())) say("the Online page now has Host and Join");
+        if (!menu && (menu = change_online_page())) say("the Online page now has Host, Team and Join");
         if (int n = hook_network()) say("network functions hooked: %d", n);
         Sleep(i < 100 ? 100 : 1000);
     }

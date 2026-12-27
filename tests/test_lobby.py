@@ -139,11 +139,27 @@ class Lobby(ServerCase):
         self.assertNotIn("side", ben.members[ana.pid])
         await self.fails("ERR_PARAMCHECK_FAILED", ana, "CMD_ENTRY_GAME", entry="YES", side="HOME")
 
-    async def test_rooms_with_edited_players_cannot_be_made(self):
-        ana = await self.in_lobby("ana")
-        for value in ("YES", "", 1, None):
-            await self.fails("ERR_PARAMCHECK_FAILED", ana, "CMD_CREATEJOIN_ROOM", name="x", max_players=2,
-                             use_original_player=value)
+    async def test_rooms_never_have_edited_players(self):
+        for name, wish in (("ana", "YES"), ("ben", 1), ("cem", "NO")):
+            player = await self.in_lobby(name)
+            room = (await self.ok(player, "CMD_CREATEJOIN_ROOM", name="x", max_players=2, use_original_player=wish))["room_id"]
+            rooms = (await self.ok(player, "CMD_REQWATCHL_ROOMLIST"))["list_data"]
+            self.assertEqual({r["room_id"]: r["is_original_player"] for r in rooms}[room], "NO")
+
+    async def test_team_rooms(self):
+        """Everyone who is ready says AWAY there. The games agree on the sides themselves."""
+        ana, ben, room_id = await self.pair(match_type="MULTI", max_players=22)
+        for number, p in ((2, ana), (4, ben)):
+            await p.stock_check()
+            self.assertEqual((await self.ok(p, "CMD_ENTRY_GAME", entry="TRUE", side="AWAY"))["gameNum"], number)
+        room = self.server.hall.rooms[room_id]
+        for pid in range(10 ** 6, 10 ** 6 + 20):
+            room.join(pid, "x")
+            room.take_side(pid, "AWAY")
+        self.assertEqual(sorted(m.game_no for m in room.members.values()), list(range(1, 23)))
+        await self.fails("ERR_ROOMISFULL", await self.in_lobby("cem"), "CMD_JOIN_ROOM_NTL", room_id=room_id, password="")
+        await self.fails("ERR_SERVERNOTREADY", ana, "CMD_GET_GAMERELAY")          # this server has no friend network
+        await self.fails("ERR_INVALIDARG", await self.in_lobby("dan"), "CMD_CREATEJOIN_ROOM", name="x", max_players=22)
 
     async def test_every_other_command_needs_a_login(self):
         client = await self.client()
