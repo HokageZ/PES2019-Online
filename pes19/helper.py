@@ -22,6 +22,7 @@ from .friends import Friends
 from .local import start_pages
 from .net import Node
 from .server import Server
+from .presence import PLAYING
 from .stock import StockRule
 from .stun import Stun
 from .tunnel import ME
@@ -91,16 +92,19 @@ async def serve(folder, ended, game=None, clean=lambda: True, restart=None, node
     server.node = node(friends.key, server.welcome)
     await server.node.start()
     stun = Stun(hosts=(HERE, also(HERE)), report=ME)
-    pages = None
+    pages = watch = None
     try:
         pages = await start_pages(0)
         server.pages_port = pages.sockets[0].getsockname()[1]
         await patiently(stun.start)
         await patiently(server.start)
         log.info("ready")
+        watch = asyncio.create_task(server.presence.run(lambda: not server.online() or server.about()["state"] == PLAYING))
         await ended.wait()
     finally:
         stun.stop()
+        if watch:
+            watch.cancel()
         if pages:
             pages.close()
         try:

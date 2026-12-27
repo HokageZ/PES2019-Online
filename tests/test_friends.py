@@ -10,6 +10,7 @@ from pes19 import friends as f
 from pes19.friends import Friends, make_code, player_id, read_code
 from pes19.server import (CODE_NAME, CODE_ROW, FRIEND_ROWS, HOST, HOST_NAME, HOST_ROW, JOIN, RESTART_NAME, RESTART_ROW, WHY_NAME,
                           WHY_ROW, Server, lobby_name)
+from pes19.presence import State
 from pes19.stock import StockRule
 from pes19.tunnel import HEAD, ME, NOWHERE, pack_address, port_of
 
@@ -159,12 +160,18 @@ class HostAndJoin(ServerCase):
         self.assertEqual(await self.pick(player, row), "NOERR")
         self.assertEqual((await player.menu.ask("CMD_GET_LOBBYINFO", lobby_id=1))["title"], title)
 
+    async def names(self, player):
+        reply = await player.menu.ask("CMD_GET_LOBBYLIST")
+        self.assertEqual(reply["lobby_list_num"], len(reply["lobby_list"]))
+        return [r["name"] for r in reply["lobby_list"]]
+
     async def together(self):
         """host hosts, guest joins with the copied code; both are in the room list."""
         self.guest = await self.pc("guest")
         host, guest = await self.game(self.server), await self.game(self.guest)
         self.assertEqual(await self.pick(host, HOST_ROW), "NOERR")
         self.guest.clipboard.text = "come: " + self.server.clipboard.text
+        self.guest.choice = lambda: JOIN
         self.assertEqual(await self.pick(guest, CODE_ROW), "NOERR")
         return host, guest
 
@@ -254,8 +261,7 @@ class HostAndJoin(ServerCase):
         host, guest = await self.together()
         await guest.menu.ask("CMD_LEAVE_LOBBY", pid=guest.pid)
         self.guest.clipboard.text = ""
-        rows = (await guest.menu.ask("CMD_GET_LOBBYLIST"))["lobby_list"]
-        self.assertEqual([r["name"] for r in rows], ["HOST: COPY MY FRIEND CODE", "JOIN: COPIED FRIEND CODE", "JOIN: host"])
+        self.assertEqual(await self.names(guest), ["host - HOSTING", CODE_NAME])
         self.assertEqual(await self.pick(guest, FRIEND_ROWS), "NOERR")
         again = Friends(self.guest.friends.path)
         self.assertEqual((list(again.known.values()), again.key), (["host"], self.guest.friends.key))
@@ -265,14 +271,10 @@ class HostAndJoin(ServerCase):
         self.server.friends.remember(b"k" * 32, "karim")
         player = await self.game(self.server)
 
-        async def rows():
-            reply = await player.menu.ask("CMD_GET_LOBBYLIST")
-            self.assertEqual(reply["lobby_list_num"], len(reply["lobby_list"]))
-            return [r["name"] for r in reply["lobby_list"]]
         self.server.choice = lambda: HOST
-        self.assertEqual(await rows(), ["HOST: COPY MY FRIEND CODE"])
+        self.assertEqual(await self.names(player), [HOST_NAME])
         self.server.choice = lambda: JOIN
-        self.assertEqual(await rows(), ["JOIN: COPIED FRIEND CODE", "JOIN: karim"])
+        self.assertEqual(await self.names(player), ["karim - OFFLINE", CODE_NAME])
         self.assertEqual((await player.menu.ask("CMD_GET_LOBBYINFO", lobby_id=1))["has_info"], "NO")
         self.assertEqual(await self.pick(player, HOST_ROW), "NOERR")
         self.assertEqual((await player.menu.ask("CMD_GET_LOBBYINFO", lobby_id=1))["title"], "YOUR FRIEND CODE IS COPIED")
@@ -291,9 +293,51 @@ class HostAndJoin(ServerCase):
         self.assertEqual(restarts, [1])
 
     def test_names_that_fit_the_lobby_list(self):
-        self.assertEqual(lobby_name("JOIN: " + "محمد عبد الرحمن"), "JOIN: محمد عبد الرحم")
-        for name in (RESTART_NAME, WHY_NAME, HOST_NAME, CODE_NAME, "JOIN: " + "x" * f.MAX_NAME):
+        self.assertEqual(lobby_name("محمد عبد الرحمن", "HOSTING"), "محمد عبد الر - HOSTING")
+        self.assertEqual(lobby_name("x" * f.MAX_NAME, "OFFLINE"), "x" * f.MAX_NAME + " - OFFLINE")
+        for name in (RESTART_NAME, WHY_NAME, HOST_NAME, CODE_NAME):
             self.assertEqual(lobby_name(name), name)
+
+    async def test_a_new_code_leads_straight_in_only_while_they_host(self):
+        host, pc = await self.game(self.server), await self.pc("guest")
+        pc.choice = lambda: JOIN
+        guest = await self.game(pc)
+        self.assertEqual(await self.names(guest), [CODE_NAME])                         # nothing copied, nobody known
+        pc.clipboard.text = self.server.friends.code(self.server.node.address)
+        self.assertEqual(await self.names(guest), ["host - ONLINE", CODE_NAME])        # saved, and we know their name
+        self.assertEqual(Friends(pc.friends.path).codes, {self.server.node.address: self.server.friends.secret})
+        self.assertEqual(list(self.server.friends.known.values()), ["guest"])          # they have us as well
+        await self.pick(host, HOST_ROW)
+        pc.friends.forget(self.server.node.address)
+        pc.presence.states.clear()
+        self.assertEqual(await self.names(guest), ["host - HOSTING"])                  # one row: the game takes it
+        self.assertEqual(await self.pick(guest, FRIEND_ROWS), "NOERR")
+        room = await host.menu.ask("CMD_CREATEJOIN_ROOM", pid=host.pid, name="x", max_players=4)
+        state = await pc.presence.ask(self.server.node.address)
+        self.assertEqual((room["result"], state.state, state.players, state.size), ("NOERR", "HOSTING", 1, 4))
+
+    async def test_a_code_is_saved_while_the_friend_is_offline(self):
+        pc = await self.pc("guest")
+        pc.choice, guest = lambda: JOIN, await self.game(pc)
+        pc.clipboard.text = make_code(b"z" * 32, b"s" * 10)
+        self.assertEqual(await self.names(guest), [f"New {pc.clipboard.text[6:10]} - OFFLINE", CODE_NAME])
+        await self.told(guest, FRIEND_ROWS, "YOUR FRIEND IS OFFLINE")
+        self.assertEqual(pc.friends.secret_of(b"z" * 32), b"s" * 10)
+
+    async def test_who_is_listed_first(self):
+        me = self.server.presence
+        for i, (name, state) in enumerate((("zed", "HOSTING"), ("ana", "OFFLINE"), ("bob", "ONLINE"), ("cat", "PLAYING"), ("Abe", "ONLINE"))):
+            self.server.friends.remember(bytes([i]) * 32, name)
+            me.states[bytes([i]) * 32] = State(state)
+        self.assertEqual([name for _, name, _ in me.listed()], ["zed", "Abe", "bob", "cat", "ana"])
+
+    async def test_a_removed_friend_is_told_nothing(self):
+        host, guest = await self.together()
+        self.server.friends.forget(self.guest.node.address)
+        self.assertEqual((await self.guest.presence.ask(self.server.node.address)).state, "OFFLINE")
+        self.assertEqual(self.server.friends.known, {})
+        self.server.friends.add(self.guest.node.address, self.guest.friends.secret)    # we change our mind
+        self.assertEqual((await self.guest.presence.ask(self.server.node.address)).state, "HOSTING")
 
     async def test_no_code_no_entry(self):
         guest = await self.game(await self.pc("guest"))
@@ -309,7 +353,7 @@ class HostAndJoin(ServerCase):
         player = await self.game(stranger)
         stranger.clipboard.text = make_code(self.server.node.address, b"wrong-code")
         await self.told(player, CODE_ROW, "THIS CODE IS NOT VALID ANY MORE")
-        self.assertEqual(self.server.friends.known, {})
+        self.assertEqual((self.server.friends.known, stranger.friends.known), ({}, {}))
 
     async def test_forgotten_friend_cannot_use_the_old_code(self):
         host, guest = await self.together()
@@ -322,10 +366,10 @@ class HostAndJoin(ServerCase):
         host, guest = await self.together()
         await host.menu.ask("CMD_LEAVE_LOBBY", pid=host.pid)
         await guest.menu.ask("CMD_GET_LOBBYLIST")
-        await self.told(guest, FRIEND_ROWS, "YOUR FRIEND IS NOT THERE")                # there, but not hosting
+        await self.told(guest, FRIEND_ROWS, "YOUR FRIEND IS NOT HOSTING YET")
         await guest.menu.ask("CMD_GET_LOBBYLIST")
         del self.network[self.server.node.address]
-        await self.told(guest, FRIEND_ROWS, "YOUR FRIEND IS NOT THERE")
+        await self.told(guest, FRIEND_ROWS, "YOUR FRIEND IS OFFLINE")
         self.assertEqual(await self.pick(guest, HOST_ROW), "NOERR")                    # still works alone
 
     async def test_line_breaks(self):

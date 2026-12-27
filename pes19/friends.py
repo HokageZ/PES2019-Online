@@ -2,8 +2,9 @@
 
 Every install makes itself a key once. Its public half is the PC's address on the
 friend network (net.py), so it stays the same on any router and any IP address.
-A code is that address plus a secret: whoever was given the code may join. After
-the first time both sides remember each other and need no code any more.
+A code is that address plus a secret: whoever was given the code may join. It is saved
+when it is first used. After the first contact both sides know each other's name and
+need no code any more.
 """
 import base64
 import binascii
@@ -59,6 +60,7 @@ class Friends:
         self.path, self._lock = path, threading.Lock()
         self.key, self.secret = secrets.token_bytes(KEY), secrets.token_bytes(SECRET)
         self.name, self.known = clean_name(name), {}
+        self.codes, self.removed = {}, set()     # secrets from friends' codes; who may not come back by themselves
         if os.path.exists(path):
             self._load()
         else:
@@ -73,12 +75,16 @@ class Friends:
         self.name = clean_name(saved["name"])
         self.known = {bytes.fromhex(k): clean_name(v, "Friend") for k, v in saved["friends"].items()
                       if len(k) == 2 * KEY}
+        self.codes = {bytes.fromhex(k): bytes.fromhex(v) for k, v in saved.get("codes", {}).items()}
+        self.removed = {bytes.fromhex(k) for k in saved.get("removed", [])}
 
     def _save(self):
         with self._lock:
             with open(self.path + ".new", "w", encoding="utf-8") as f:
                 json.dump({"name": self.name, "key": self.key.hex(), "secret": self.secret.hex(),
-                           "friends": {k.hex(): v for k, v in self.known.items()}}, f, indent=2, ensure_ascii=False)
+                           "friends": {k.hex(): v for k, v in self.known.items()},
+                           "codes": {k.hex(): v.hex() for k, v in self.codes.items()},
+                           "removed": [k.hex() for k in self.removed]}, f, indent=2, ensure_ascii=False)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(self.path + ".new", self.path)
@@ -93,7 +99,23 @@ class Friends:
     def admits(self, address, secret):
         """May this PC join us? A friend from before, or someone who was given the code."""
         given = isinstance(secret, bytes) and hmac.compare_digest(secret, self.secret)
-        return given or address in self.known
+        return address in self.known or given and address not in self.removed
+
+    def secret_of(self, address):
+        """What opens that friend's door, if they do not know us yet."""
+        return self.codes.get(address, b"")
+
+    def add(self, address, secret):
+        """Save a friend's code. True if they are new; their name comes with their first answer."""
+        new = address not in self.known
+        if new and len(self.known) >= MAX_FRIENDS:
+            return False
+        if new or self.codes.get(address) != secret:
+            self.known.setdefault(address, "New " + make_code(address, secret)[len(PREFIX):][:4])
+            self.codes[address] = secret
+            self.removed.discard(address)
+            self._save()
+        return new
 
     def remember(self, address, name):
         name = clean_name(name, "Friend")
@@ -102,8 +124,15 @@ class Friends:
         self.known[address] = name
         self._save()
 
-    def forget(self, address):
-        """Also changes the code, or the old one would let them straight back in."""
+    def forget(self, address, block=True):
+        """With block they stay out, although they still have the code, until we add them again."""
         if self.known.pop(address, None) is not None:
-            self.secret = secrets.token_bytes(SECRET)
+            self.codes.pop(address, None)
+            if block:
+                self.removed.add(address)
             self._save()
+
+    def new_code(self):
+        """For when the code got into the wrong hands. Friends in the list are not affected."""
+        self.secret = secrets.token_bytes(SECRET)
+        self._save()
