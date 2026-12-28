@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "menu.h"
+#include "controls.h"
 
 static const char* const kNames[] = {
 #include "names.inc"
@@ -87,6 +88,22 @@ static int WSAAPI my_connect(SOCKET s, const sockaddr* to, int size) {
     return result;
 }
 
+// A program or library reaches only what is close to it, so a small jump to our function goes close behind it.
+static BYTE* jump_to(BYTE* base, void* mine) {
+    auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    BYTE* jump = nullptr;
+    for (ULONGLONG p = (reinterpret_cast<ULONGLONG>(base) + nt->OptionalHeader.SizeOfImage + 0xffff) & ~0xffffull;
+         !jump && p < reinterpret_cast<ULONGLONG>(base) + 0x7fff0000ull; p += 0x10000)
+        jump = static_cast<BYTE*>(VirtualAlloc(reinterpret_cast<void*>(p), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (!jump) return nullptr;
+    const BYTE code[] = {0xff, 0x25, 0, 0, 0, 0};          // jmp [the address that follows]
+    memcpy(jump, code, sizeof code);
+    memcpy(jump + sizeof code, &mine, sizeof mine);
+    DWORD old;
+    VirtualProtect(jump, 4096, PAGE_EXECUTE_READ, &old);
+    return jump;
+}
+
 // Whoever asks Windows for this function from now on, in this program, gets ours.
 static bool swap_export(HMODULE dll, const char* name, void* mine) {
     auto base = reinterpret_cast<BYTE*>(dll);
@@ -97,17 +114,9 @@ static bool swap_export(HMODULE dll, const char* name, void* mine) {
     auto numbers = reinterpret_cast<WORD*>(base + list->AddressOfNameOrdinals);
     for (DWORD i = 0; i < list->NumberOfNames; i++) {
         if (strcmp(reinterpret_cast<char*>(base + names[i]), name)) continue;
-        // The table holds 32-bit distances, so a small jump has to live close behind the library.
-        BYTE* jump = nullptr;
-        for (ULONGLONG p = (reinterpret_cast<ULONGLONG>(base) + nt->OptionalHeader.SizeOfImage + 0xffff) & ~0xffffull;
-             !jump && p < reinterpret_cast<ULONGLONG>(base) + 0x7fff0000ull; p += 0x10000)
-            jump = static_cast<BYTE*>(VirtualAlloc(reinterpret_cast<void*>(p), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        BYTE* jump = jump_to(base, mine);
         if (!jump) return false;
-        const BYTE code[] = {0xff, 0x25, 0, 0, 0, 0};      // jmp [the address that follows]
-        memcpy(jump, code, sizeof code);
-        memcpy(jump + sizeof code, &mine, sizeof mine);
         DWORD old, *slot = at + numbers[i];
-        VirtualProtect(jump, 4096, PAGE_EXECUTE_READ, &old);
         if (!VirtualProtect(slot, sizeof *slot, PAGE_READWRITE, &old)) return false;
         *slot = static_cast<DWORD>(jump - base);
         VirtualProtect(slot, sizeof *slot, old, &old);
@@ -312,6 +321,10 @@ static void note_speed() {
     say("online match: %d of %d seconds at +2 (%lu steps a second), the slowest had %lu", seconds - slower, seconds,
         static_cast<DWORD>(kFastest), lowest);
     seconds = slower = 0;
+    auto taken = [](volatile LONG& count) { return InterlockedExchange(&count, 0); };
+    LONG waits = taken(g_controls.waits), longest = taken(g_controls.longest), caught = taken(g_controls.caught), saved = taken(g_controls.saved);
+    say("controls: the match waited %ld times, at most %ld ms, with %ld presses in that time; %ld presses kept that the game would have left out",
+        waits, longest, caught, saved);
 }
 
 static DWORD WINAPI work(void*) {
@@ -325,6 +338,7 @@ static DWORD WINAPI work(void*) {
             if (!menu && (menu = change_online_page())) {
                 say("the Online page now has Host, Team and Join; online matches run at +2");
                 say(let_people_watch() ? "whoever picks no side watches" : "watching is not possible");
+                say(change_controls(jump_to) ? "no press gets lost when the line is uneven" : "the controls stay as the game has them");
             }
             if (int n = hook_network()) say("network functions hooked: %d", n);
         } else if (!known || g_offline) return 0;

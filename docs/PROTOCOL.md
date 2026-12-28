@@ -214,8 +214,9 @@ games see the same, and from then on that player's inputs arrive this many frame
 That game has to know before they arrive. On channel 13 it takes one byte for each of its players,
 `which << 4 | how many` with `0x80` set for the first one (`0x10c49e0`), and adds them up. It compares
 its own inputs plus these with those that came back (`0xbbee7d0`). If more come back than it knows
-of, its match runs at half speed. It can't be told that some are left out again, so what was
-added stays until the match is over, and a line that is slow only for a moment gets none.
+of, it leaves out every command of its player except kicks, see [What a player presses](#what-a-player-presses).
+It can't be told that some are left out again, so what was added stays until the match is over, and
+a line that is slow only for a moment gets none.
 
 ## The Online page
 
@@ -253,6 +254,30 @@ one copy and ran at 84% of its speed; with copies it stopped 15 times, for 29 in
 Through iroh's public relay everything is sent once. That way is a TCP connection: nothing gets lost, but it
 is slow with many small packets. Measured on one home line, there and back: 175 ms with 60 packets
 a second, 355 with 120, 630 with 180.
+
+## What a player presses
+
+Read from the code of the game. An input is not a list of buttons but of commands for the players on the pitch.
+There are 112 (names at `0x2f1f800`): `MOVE_DASH`, `CURSOR_CHANGE`, `SHORT_PASS` and so on. For each frame it plays,
+an online match looks at the controller once, makes commands of it and sends them (`0x116682c0`, `0x1f51d30`).
+
+- **Left out.** To have fewer frames in reserve again, a game doesn't send some of its own. Each command has a worth
+  from 0 to 100 (`0x223cd20`, the fourth of five numbers), which the game's data can change (`0x11683e90`).
+  The buffer says how much room there is, from 1 to 0 (`0xbc206d0`, in team rooms `0xbbee7d0`), and
+  `0x1162f350` leaves out what is worth less than the missing part. A frame goes missing if that is true for all its
+  commands (`0x1168a0c0`). Running is worth 1, dribbling and pressing 20: they come again in the next frame. A
+  player change, tackle, slide or feint is worth 90, a request for a pass 70. They are sent once, and at 0 they
+  are gone. Kicks are worth 100 and always stay.
+- **Not seen.** While a frame of another player is missing, nothing is sent and the controller is not looked at. A press
+  that begins and ends in that time never happened. A longer one is taken with the stick as it is afterwards.
+
+`addon/controls.h` changes both, before anything is sent, so the others need not have it. Commands worth 30 or more
+are never left out. While the match waits, the add-on looks at the controllers itself, with the game's own function
+(`0x8de5890`), and gives what was pressed to the next frames, in that order, with the stick of that moment and for up
+to 6 frames. After a wait of more than 0.6 seconds it forgets them: that is a break, not the line.
+
+This was tried with the game's own functions, loaded from its file into a test program, not in a match. How often it
+happens in a match is not known yet. `addon.log` counts it for each minute.
 
 ## Speed of a match
 

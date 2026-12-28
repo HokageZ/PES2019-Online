@@ -41,5 +41,5 @@ body:
     id: log
     attributes:
       label: Log
-      description: The file `pes19-online\data\helper.log` in your game folder. It holds player names, and everybody can read this page, so remove what you don't want to show. Never post your friend code or `friends.json`.
+      description: The file `pes19-online\data\helper.log` in your game folder. If your buttons did something wrong, the last lines of `addon.log` in the same folder too. They can hold player names, and everybody can read this page, so remove what you don't want to show. Never post your friend code or `friends.json`.
       render: text

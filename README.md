@@ -255,6 +255,7 @@ the delay, how much was lost on the way, and whether the match went **straight t
 **Why buttons react later than offline:** both games wait for the moves of the other player, so that both
 show the same match. With 120 ms there and back that is about 5 frames. This is distance, and no
 setting of the mod takes it away. When the delay jumps up and down, the match also stops for a moment.
+From 0.6.1 on, what you press in such a moment is kept and arrives in the right order.
 
 - **Use a cable** instead of Wi-Fi, on both PCs. This helps most when a match stops for a moment and
   then runs too fast.
@@ -306,14 +307,15 @@ This is a young project. Here is what has really been tried, as of version 0.6.1
 | <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Team match with friends far away | One real try with 0.6.0 broke off at the start. 0.6.1 repairs the likely cause. Full speed only in a simulation so far |
 | <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Updates by itself | 0.5.0 updated itself to 0.6.0 from this page, in a test folder instead of a real game |
 | <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Online matches at Game Speed +2 | 1 v 1 matches with a friend ran at 60 frames a second. Needs 0.5.0 or newer |
+| <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | No lost or mixed-up presses on an uneven line | New in 0.6.1. With the game's own code in a test program, not in a real match yet |
 | <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Lost packets repaired | With two copies of the helper on one PC and 3% thrown away on purpose. How much it helps a match is only simulated |
 | <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Offline mode | Automatic tests only, not in the real game yet |
 | <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Rematch in a team room, a player leaving in the middle | Not tried yet |
 | <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Watching a match | Not tried yet |
 
 **Something failed, or something worked?** Please [open an issue](https://github.com/HokageZ/PES2019-Online/issues).
-The file `pes19-online\data\helper.log` helps to find the cause. It holds player names, so read
-it before you post it.
+The files `helper.log` and `addon.log` in `pes19-online\data` help to find the cause. They can hold
+player names, so read them before you post them.
 
 ## How it works
 
@@ -334,6 +336,7 @@ Windows loads the mod's `winhttp.dll` together with the game. It only changes th
 - **The names of Konami's closed servers** lead to your own PC, where a helper program answers in
   their place.
 - **The speed of online matches** is set to +2. Your own setting for offline matches stays.
+- **Your controls** in online matches: a press is no longer left out when the line is uneven.
 
 The helpers of two friends find each other by friend code and carry the match between them with
 [iroh](https://www.iroh.computer): directly where the routers allow it, otherwise through iroh's
