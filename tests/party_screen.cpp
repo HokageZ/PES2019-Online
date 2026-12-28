@@ -136,8 +136,10 @@ int wmain(int count, wchar_t** words) {
     IDXGISwapChain* swap = nullptr;
     ID3D11Device* device;
     ID3D11DeviceContext* context;
+    if (graphics_started() || present_place()) return 5;       // the game loads them later than the add-on
     if (FAILED(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &want, &swap, &device, nullptr, &context))) return 2;
-    if (!draw_on_top()) return 3;
+    void** place = present_place();
+    if (!place || !draw_on_top(place)) return 3;
     g_present = keep_picture;
     ID3D11Texture2D* back;
     ID3D11RenderTargetView* view;

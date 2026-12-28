@@ -29,7 +29,7 @@ class Screen(unittest.TestCase):
         cls.addClassCleanup(cls.folder.cleanup)
         build.OUT = cls.folder.name
         build.run(f'cl /nologo /std:c++17 /utf-8 /EHsc /O2 /MT /W3 /WX /wd4505 /DUNICODE /D_UNICODE /I"{ADDON}" "{HERE}\\party_screen.cpp" '
-                  '/Fe:screen.exe /link d3d11.lib dxgi.lib d2d1.lib dwrite.lib ole32.lib windowscodecs.lib user32.lib')
+                  '/Fe:screen.exe /link d3d11.lib dxgi.lib d2d1.lib dwrite.lib ole32.lib windowscodecs.lib user32.lib delayimp.lib /DELAYLOAD:d3d11.dll /DELAYLOAD:d2d1.dll')
 
     def file(self, name, text):
         path = os.path.join(self.folder.name, name)

@@ -130,10 +130,12 @@ static HRESULT STDMETHODCALLTYPE my_present(IDXGISwapChain* swap, UINT wait, UIN
 }
 
 // All of a program's pictures are shown through the same function of Windows, whose place is in a table. A tiny
-// picture of our own leads to it. Null while the game has not started its graphics yet.
+// picture of our own leads to it. The game loads its graphics by itself, some time after the add-on.
+static bool graphics_started() { return GetModuleHandleW(L"d3d11.dll") != nullptr; }
+
 static void** present_place() {
     auto make = reinterpret_cast<PFN_D3D11_CREATE_DEVICE_AND_SWAP_CHAIN>(
-        GetModuleHandleW(L"d3d11.dll") ? GetProcAddress(GetModuleHandleW(L"d3d11.dll"), "D3D11CreateDeviceAndSwapChain") : nullptr);
+        graphics_started() ? GetProcAddress(GetModuleHandleW(L"d3d11.dll"), "D3D11CreateDeviceAndSwapChain") : nullptr);
     if (!make) return nullptr;
     HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 8, 8, nullptr, nullptr, nullptr, nullptr);
     DXGI_SWAP_CHAIN_DESC want{};
@@ -153,9 +155,7 @@ static void** present_place() {
     return place;
 }
 
-static bool draw_on_top() {
-    void** place = present_place();
-    if (!place) return false;
+static bool draw_on_top(void** place) {
     g_present = reinterpret_cast<decltype(g_present)>(*place);
     DWORD old;
     if (!VirtualProtect(place, sizeof *place, PAGE_READWRITE, &old)) return false;

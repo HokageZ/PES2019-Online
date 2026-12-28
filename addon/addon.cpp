@@ -335,21 +335,29 @@ static DWORD WINAPI paint(void*) {
     return 0;
 }
 
-static void start_party_screen() {
+// False: ask again, the game has not started its graphics yet.
+static bool start_party_screen() {
+    static int tries;
+    if (!graphics_started()) return false;
+    void** place = present_place();
+    if (!place && ++tries < 20) return false;
     g_changed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (!g_changed || !enter_room_menu(jump_to)) return say("the room screen stays as the game has it");
-    if (!draw_on_top()) return say("the room screen stays as the game has it: nothing can be drawn on top");
+    if (!place || !g_changed || !enter_room_menu(jump_to) || !draw_on_top(place)) {
+        say("the room screen stays as the game has it%s", place ? "" : ": nothing can be drawn on top");
+        return true;
+    }
     bool drawn = draw_players(jump_to, say);
     g_shared->able = drawn ? kHasScreen | kHasRandom : kHasScreen;
     CloseHandle(CreateThread(nullptr, 0, paint, nullptr, 0, nullptr));
     say("the room has its own screen%s; F9 leads to the game's", drawn ? ", with random selection" : ", without random selection");
+    return true;
 }
 
 static DWORD WINAPI work(void*) {
     say("add-on loaded in process %lu", GetCurrentProcessId());
     share_party();
     start_helper();
-    bool known = right_version(), menu = !known || g_offline;
+    bool known = right_version(), menu = !known || g_offline, screen = menu;
     if (g_offline) say("offline mode: the game runs as if the mod were not there");
     else if (!known) say("this is another version of the game; the Online page stays as it is");
     for (int i = 0;; i++) {
@@ -358,8 +366,8 @@ static DWORD WINAPI work(void*) {
                 say("the Online page now has Host, Team and Join; online matches run at +2");
                 say(let_people_watch() ? "whoever picks no side watches" : "watching is not possible");
                 say(change_controls(jump_to) ? "no press gets lost when the line is uneven" : "the controls stay as the game has them");
-                start_party_screen();
             }
+            if (menu && !screen) screen = start_party_screen();
             if (int n = hook_network()) say("network functions hooked: %d", n);
         } else if (!known || g_offline) return 0;
         Sleep(i < 100 ? 100 : 1000);
