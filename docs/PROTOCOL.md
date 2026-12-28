@@ -279,6 +279,46 @@ to 6 frames. After a wait of more than 0.6 seconds it forgets them: that is a br
 This was tried with the game's own functions, loaded from its file into a test program, not in a match. How often it
 happens in a match is not known yet. `addon.log` counts it for each minute.
 
+## The room screen
+
+`addon/room.h` draws on top of the finished picture, just before it goes to the monitor. The game's own menu stays at
+work below: the add-on only reads what it holds.
+
+- **A menu looks at the controller** at `0xa65ff60`, through the jump at `0xe10380`, once for each picture. The two room
+  menus are recognised by their function tables: `0x23249d0` (1 v 1) and `0x2392278` (team).
+- What a menu holds begins at `*(menu + 0x88)`: `+9` bits 1 and 2 when it is on top, `+0xd8` the chosen item, `+0x110`
+  the pressed one, `+0x114` the controller. The items are at `*(menu + 0xa0) + 0x10`, each with the name of its event at
+  `+0x38` (`match`, `gameplan`, `leave`...) and at `+0x79` whether it can be used.
+- Add-on and helper share the memory `PES19-Party-<process id>`: text from the helper, one line for each thing, and
+  orders from the player as two numbers. The layout is in `room.h` and `party.py`.
+
+Between the helpers there are two more messages. An older version ignores or refuses them.
+
+- `PARTY`, from the host's PC to each guest's, when something in the room changed: name, kind, size, players with their
+  delay, rules, `random`. Without players: the guest has left the room.
+- `INVITE`, on a line of its own, with the caller's name and the secret of the friend's code. Only a friend from the list
+  can call. The answer is `NOERR`, `ERR_ROOMSTATNOTMATCH` (in a match) or `ERR_NOTREGISTERED`.
+- `able` in `HELLO` says what the guest's add-on can do: 1 room screen, 2 random selection.
+
+## Random selection
+
+The game has it for quick matches of old competitions, and nothing leads there any more. All of it is still in the exe. Read
+from its code; **not seen in a match yet.**
+
+- **The way.** A script names the next step for each event (`0x10c98e20` reads it). After the draw comes the team data, as in
+  a room. So with random selection on, the add-on changes two names: `Online/Lobby/LobbyProcessTeamDataSync`, the step
+  after both have chosen a team, becomes `Online/RandomSelection/OnRsProcLottery`. And `Online/Quick/QuickProcessTeamDataSync`,
+  the step after the draw, becomes the first of these two again.
+- **Who draws.** The draw (`0xc4a6c60`, its stage at `+0x90`) asks the list of quick match players, which is empty in a room.
+  Then both would wait. The add-on says that side 0 draws.
+- **From whom.** The numbers of the players came from the server with `CMD_GET_RANDOMSELECTION_LOTTERY_LIST` and are kept in a
+  list (`0xb790830` fills it). The add-on fills it instead. The draw needs 48 players or more, with 4 goalkeepers.
+- **The result** goes straight from one game to the other (`CMD_RESULT_RANDOMSELECTION_LOTTERY`), like the choice of the team.
+  The server does not see it. With a trade number of 0 the game leaves the trades out.
+- **The tables.** Players at the start of the data, `0xf4` bytes each, sorted by number (`+0x2c`): 23 abilities of 7 bits from
+  `+4`, the position in the highest 4 bits of `+4`. Squads at `+0x7724f4`, `0x5ec` bytes each: up to 40 players at `+0x110`,
+  how many in bits 9 to 15 of `+0x3f4`. The add-on takes four of the 48 squads whose best 16 players are the strongest.
+
 ## Speed of a match
 
 Game Speed is a number from 0 to 4, shown as -2 to +2. It is not in any message. The game turns it into

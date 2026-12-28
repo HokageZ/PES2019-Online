@@ -102,7 +102,7 @@ class Screen(FriendsCase):
         await self.in_a_room(able=1)
         self.host.board.given = [(SET_RANDOM, 1)]
         ours, theirs = await self.shown(self.host, self.other)
-        self.assertEqual(ours.rows("random"), [("off", "theirs", "Someone here needs the update")])
+        self.assertEqual(ours.rows("random"), [("off", "theirs", "Someone must update")])
         self.assertEqual((ours.random, theirs.rows("random")), (False, []))
 
     async def test_random_selection_on_and_off(self):

@@ -158,7 +158,7 @@ class Party:
             random = room["random"] and (room["everyone"] or room["playing"])
             text = room_lines(room, mine.pid, 0 if hosting else self._delay(mine))
             if self.board.able() & DRAWN_PLAYERS and not room["team"]:
-                words = "Both draw from four strong squads" if room["everyone"] else "Someone here needs the update"
+                words = "From four strong squads" if room["everyone"] else "Someone must update"
                 text += line("random", "on" if random else "off", "yours" if hosting and room["everyone"] else "theirs", words)
             text += self._friends(room, hosting)
         if self.news and self.clock() - self.news[0] < NEWS_TIME and self.server.about()["state"] != presence.PLAYING:

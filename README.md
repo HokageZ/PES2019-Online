@@ -92,6 +92,19 @@ One switch, and the game starts without connecting. For when you play alone.
 </tr>
 </table>
 
+### The room
+
+A match room has its own screen: who is there and who is ready, everyone's delay, the rules of the match,
+and your friends, who you can invite from there.
+
+<div align="center">
+
+<img src="docs/images/room.png" width="760" alt="The room screen: buttons on the left, players and match rules in the middle, random selection and friends on the right">
+
+<sub>Drawn by the mod's own code in a test program, with made-up names.</sub>
+
+</div>
+
 ## Install
 
 1. **[Download `PES19-Online-Setup.exe`](https://github.com/HokageZ/PES2019-Online/releases/latest/download/PES19-Online-Setup.exe)**
@@ -111,7 +124,8 @@ One switch, and the game starts without connecting. For when you play alone.
 > version the Online page stays as it was.
 >
 > **The mod:** **0.5.0 or newer** for everyone; older ones can't play with these. Lost packets are
-> repaired only if both of you have **0.6.0 or newer**.
+> repaired only if both of you have **0.6.0 or newer**. The room screen, invitations and random selection
+> need **0.7.0** on both PCs.
 
 Windows may warn about an unknown publisher, because the program is not signed. Your antivirus may
 ask as well.
@@ -189,9 +203,40 @@ removes both. No file of the game is ever changed.
 </tr>
 </table>
 
-When everyone is in the room, all choose **Start match**. After the match you are back in the room
+When everyone is in the room, all choose **READY TO PLAY**. After the match you are back in the room
 and can play again. If something is missing, for example because your friend is not there yet, the
 game tells you in a box.
+
+<details>
+<summary><b>The room screen, and inviting a friend</b></summary>
+<br>
+
+The buttons on the left are the game's own and do what they always did. Press **RIGHT** to get to your
+friends, and **LEFT** to get back.
+
+- **Invite:** the host chooses a friend who is online. A card tells that friend, on any screen of the menus.
+  If they then choose **Online** and **Join**, they go straight into your lobby.
+- **F9** leads to the game's own room screen and back. The mod remembers what you chose.
+- A guest sees this screen only if the host has 0.7.0 or newer as well. Otherwise the game's own screen stays.
+
+</details>
+
+<details>
+<summary><b>Random selection</b></summary>
+<br>
+
+For 1 v 1 rooms, as in the offline mode of the game: both of you get 24 players, drawn from the players of
+four strong squads. The mod picks the four new for each match.
+
+1. You need a 1 v 1 room, and everyone in it needs 0.7.0 or newer.
+2. The host presses **RIGHT** and switches **RANDOM SELECTION** on. Your friend sees it too.
+3. Start the match as always. The team you choose gives you its name and kit. Then the game draws the players.
+
+It stays on for the next match until the host switches it off. There are no trades between the two teams.
+
+This is new, and nobody has tried it in a real match yet.
+
+</details>
 
 <details>
 <summary><b>Team matches: who plays where, and who should host</b></summary>
@@ -290,7 +335,7 @@ tell when both of you have the same patch.
 
 ## What works
 
-This is a young project. Here is what has really been tried, as of version 0.6.1.
+This is a young project. Here is what has really been tried, as of version 0.7.0.
 
 <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> Works &nbsp;&nbsp; <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> Partly proven &nbsp;&nbsp; <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> Not tried yet
 
@@ -309,6 +354,8 @@ This is a young project. Here is what has really been tried, as of version 0.6.1
 | <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Online matches at Game Speed +2 | 1 v 1 matches with a friend ran at 60 frames a second. Needs 0.5.0 or newer |
 | <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | No lost or mixed-up presses on an uneven line | New in 0.6.1. With the game's own code in a test program, not in a real match yet |
 | <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Lost packets repaired | With two copies of the helper on one PC and 3% thrown away on purpose. How much it helps a match is only simulated |
+| <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | The room screen and invitations | New in 0.7.0. In a test program that plays the game's part, not in the real game yet |
+| <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Random selection online | New in 0.7.0. The way to the game's own draw is tested in a test program. The draw itself has not been seen online yet |
 | <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Offline mode | Automatic tests only, not in the real game yet |
 | <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Rematch in a team room, a player leaving in the middle | Not tried yet |
 | <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Watching a match | Not tried yet |
@@ -337,6 +384,8 @@ Windows loads the mod's `winhttp.dll` together with the game. It only changes th
   their place.
 - **The speed of online matches** is set to +2. Your own setting for offline matches stays.
 - **Your controls** in online matches: a press is no longer left out when the line is uneven.
+- **The room screen** is a picture on top of the game's own, which stays at work below it.
+- **Random selection** leads a 1 v 1 room to the draw that the game still has from its old online modes.
 
 The helpers of two friends find each other by friend code and carry the match between them with
 [iroh](https://www.iroh.computer): directly where the routers allow it, otherwise through iroh's
