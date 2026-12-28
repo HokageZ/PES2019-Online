@@ -124,7 +124,9 @@ class Port(asyncio.DatagramProtocol):
         self.transport.sendto(data, place_of(player))
 
 
-class HostAndJoin(ServerCase):
+class FriendsCase(ServerCase):
+    """PCs of friends, with a game on each."""
+
     async def asyncSetUp(self):
         self.network = Network()
         await super().asyncSetUp()
@@ -177,6 +179,8 @@ class HostAndJoin(ServerCase):
         self.assertEqual(await self.pick(guest, CODE_ROW), "NOERR")
         return host, guest
 
+
+class HostAndJoin(FriendsCase):
     async def test_games_reach_each_other_without_learning_addresses(self):
         host, guest = await self.together()
         third_pc = await self.pc("third")

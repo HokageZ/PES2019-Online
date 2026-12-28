@@ -71,6 +71,7 @@ class Room:
         self.state = "WAITING"            # SETENV from everybody's start, RESULTWAIT from the first player back until the last
         self.in_match = set()             # who has not come back from it yet
         self.env, self.options = dict(DEFAULT_ENV), options
+        self.random = False               # does everyone play with drawn players? See party.py
         self._entry = itertools.count(1)
 
     def join(self, pid, name, address=None, lang="EN"):

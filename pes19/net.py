@@ -69,6 +69,14 @@ class Channel:
         except Exception as error:                                    # also a copy that comes after the end of the line
             log.debug("packet: %s", error)
 
+    def delay(self):
+        """Milliseconds to the friend and back, 0 if nobody knows yet."""
+        try:
+            return next((round(p.rtt_ms) for p in self._connection.paths() if p.is_selected), 0)
+        except Exception as error:                                    # the line closed
+            log.debug("line: %s", error)
+            return 0
+
     def _clear(self):
         """Is nothing waiting to be sent? Then there is room for a copy."""
         return not self.closed and self._connection.datagram_send_buffer_space() >= self._room

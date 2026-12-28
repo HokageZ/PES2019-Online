@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from . import mpack, ncl
 from .friends import player_id, read_code
 from .lobby import ADDRESS_FIELDS, TEAM, GameError, Hall, address, text
-from . import presence
+from . import party, presence
 from .local import PAGES, PAGES_PORT
 from .relay import Door, Relay, Twice
 from .stock import StockRule
@@ -205,6 +205,8 @@ class Session:
     address: dict = field(default_factory=dict)
     lists: dict = field(default_factory=dict)      # subscribed list -> rqid
     twice: Twice = field(default_factory=Twice)    # this game's packets for a relay on another PC
+    able: int = 0                 # what a friend's add-on can do, see party.py
+    told: dict | None = None      # what a friend's PC knows about the room it is in, see party.py
 
 
 class Server:
@@ -221,6 +223,8 @@ class Server:
         self.choice = lambda: 0        # HOST, JOIN...: the card pressed last on this PC, 0 if unknown
         self.on_line = lambda told: None          # how good the line to a friend is during a match, see steady.py
         self.join_team = lambda team: None        # tells the game which kind of lobby Join has to open
+        self.party = None              # party.Party, if the add-on shows its own room screen
+        self.theirs = None             # the friend's room the game on this PC is in, as told by their PC
         self.restart = None            # restart() starts the game again without edited players
         self.tunnel = Tunnel(self._carry)
         self.door = Door(self._to_relay)
@@ -365,7 +369,12 @@ class Server:
                 "team": state != presence.ONLINE and self.choice() == HOST_TEAM, "rules": self.presence.rules}
 
     def _friend_changed(self):
-        self.join_team(self.presence.join_team())
+        self.lead_join()
+
+    def lead_join(self):
+        """Tell the game which kind of lobby the Join card opens: the one of who invited us, or of who is hosting."""
+        friend, team = self.party.inviting() if self.party else (None, False)
+        self.join_team(team if friend else self.presence.join_team())
 
     def _hosting(self):
         return any(s.place and not s.friend and not s.remote for s in self._sessions)
@@ -422,7 +431,7 @@ class Server:
             hello = await asyncio.wait_for(channel.receive(), 10)
         except asyncio.TimeoutError:
             hello = None
-        if not hello or hello.get("msgid") not in ("HELLO", "STATUS"):
+        if not hello or hello.get("msgid") not in ("HELLO", "STATUS", "INVITE"):
             return channel.close()
         try:
             secret = bytes.fromhex(hello.get("secret", ""))
@@ -434,6 +443,11 @@ class Server:
                 self.friends.remember(channel.peer, hello.get("name"))
             channel.send({"msgid": "STATUS", "result": OK, "name": self.friends.name, **self.about()} if known else
                          {"msgid": "STATUS", "result": "ERR_NOTREGISTERED"})
+            return channel.close()
+        if hello["msgid"] == "INVITE":
+            known = self.party and channel.peer in self.friends.known and self.friends.admits(channel.peer, secret)
+            channel.send({"msgid": "INVITE", "result": "ERR_NOTREGISTERED" if not known else
+                          OK if self.party.invited(channel.peer, hello.get("team") is True) else party.BUSY})
             return channel.close()
         result = "ERR_NOTREGISTERED" if not self.friends.admits(channel.peer, secret) else \
             DIFFERENT if self.presence.version(hello) else \
@@ -452,7 +466,7 @@ class Server:
         session = Session("menu", "friend", channel, friend=channel.peer, user=self.friends.known.get(channel.peer, "Friend"),
                           pid=player_id(channel.peer), hashes=(hello.get("player_hash"), hello.get("entry_hash")),
                           sums=(hello.get("param_check_sum"), hello.get("entry_check_sum")),
-                          address=address(hello), place=(HOST_ROW, self.hall.blocks[0]))
+                          address=address(hello), place=(HOST_ROW, self.hall.blocks[0]), able=party.number(hello.get("able"), 0xFFFF))
         self._sessions.add(session)
         channel.on_packet = lambda packet: self._carry(packet, session)
         channel.on_report = lambda told: self.on_line(told)
@@ -510,8 +524,14 @@ class Server:
         new = self._save_copied()
         await self.presence.refresh(4)
         listed, more = self.presence.listed(), [self._row(CODE_ROW, CODE_NAME)]
-        if new and self.presence.of(new).state == presence.HOSTING:
-            listed, more = [row for row in listed if row[0] == new], []          # one row: the game goes straight in
+        straight = new if new and self.presence.of(new).state == presence.HOSTING else None
+        if not new and self.party:                            # to who invited us, but only once: then the list is back
+            friend, _ = self.party.inviting()
+            self.party.invitation = None
+            if friend in self.friends.known and self.presence.of(friend).state in (presence.HOSTING, presence.PLAYING):
+                straight = friend
+        if straight:
+            listed, more = [row for row in listed if row[0] == straight], []          # one row: the game goes straight in
         return self._rows(self._friend_rows(session, listed) + more)
 
     async def _host_list(self, session):
@@ -553,7 +573,7 @@ class Server:
         except ConnectionError as error:
             log.info("%s", error)
             raise GameError("away") from error
-        channel.send({"msgid": "HELLO", "rules": self.presence.rules, "copies": True, "team": self.choice() == JOIN_TEAM, "name": self.friends.name,
+        channel.send({"msgid": "HELLO", "rules": self.presence.rules, "copies": True, "able": self.party.board.able() if self.party else 0, "team": self.choice() == JOIN_TEAM, "name": self.friends.name,
                       "secret": secret.hex(), "player_hash": session.hashes[0],
                       "entry_hash": session.hashes[1], "param_check_sum": session.sums[0],
                       "entry_check_sum": session.sums[1], **private(session.address)})
@@ -578,11 +598,14 @@ class Server:
         task.add_done_callback(self._tasks.discard)
 
     async def _from_friend(self, session, channel):
+        self.theirs = None
         while (message := await channel.receive()) is not None:
             if message.get("msgid") in SHARED | PUSHED:
                 self._send(session, message)
+            elif message.get("msgid") == "PARTY":
+                self.theirs = party.tidy(message)
         if session.remote is channel:                         # the friend's PC went away
-            session.remote, session.place = None, ()
+            session.remote, session.place, self.theirs = None, (), None
             self.tunnel.forget()
 
     # --- commands -------------------------------------------------------

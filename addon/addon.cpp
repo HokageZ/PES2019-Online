@@ -12,6 +12,7 @@
 
 #include "menu.h"
 #include "controls.h"
+#include "room.h"
 
 static const char* const kNames[] = {
 #include "names.inc"
@@ -327,8 +328,25 @@ static void note_speed() {
         waits, longest, caught, saved);
 }
 
+// --- the party screen -----------------------------------------------------------
+
+static DWORD WINAPI paint(void*) {
+    paint_forever(g_folder + L"\\data\\game-screen", say);
+    return 0;
+}
+
+static void start_party_screen() {
+    g_changed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!g_changed || !enter_room_menu(jump_to)) return say("the room screen stays as the game has it");
+    if (!draw_on_top()) return say("the room screen stays as the game has it: nothing can be drawn on top");
+    g_shared->able = kHasScreen;
+    CloseHandle(CreateThread(nullptr, 0, paint, nullptr, 0, nullptr));
+    say("the room has its own screen; F9 leads to the game's");
+}
+
 static DWORD WINAPI work(void*) {
     say("add-on loaded in process %lu", GetCurrentProcessId());
+    share_party();
     start_helper();
     bool known = right_version(), menu = !known || g_offline;
     if (g_offline) say("offline mode: the game runs as if the mod were not there");
@@ -339,6 +357,7 @@ static DWORD WINAPI work(void*) {
                 say("the Online page now has Host, Team and Join; online matches run at +2");
                 say(let_people_watch() ? "whoever picks no side watches" : "watching is not possible");
                 say(change_controls(jump_to) ? "no press gets lost when the line is uneven" : "the controls stay as the game has them");
+                start_party_screen();
             }
             if (int n = hook_network()) say("network functions hooked: %d", n);
         } else if (!known || g_offline) return 0;

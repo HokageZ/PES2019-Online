@@ -50,7 +50,8 @@ def main():
     write("forward.def", "LIBRARY winhttp\nEXPORTS\n" + "".join(f" {n}=p{i}\n" for i, n in enumerate(names)))
     print(run("ml64 /nologo /c forward.asm && cl /nologo /std:c++17 /utf-8 /EHsc /O2 /MT /W3 /LD /DUNICODE /D_UNICODE "
               f'/I. "{HERE}\\addon.cpp" forward.obj /Fe:winhttp.dll /link /DEF:forward.def '
-              "user32.lib ws2_32.lib"))
+              "user32.lib ws2_32.lib windowscodecs.lib d2d1.lib dwrite.lib ole32.lib delayimp.lib "
+              "/DELAYLOAD:d2d1.dll /DELAYLOAD:dwrite.dll /DELAYLOAD:ole32.dll"))      # only for the party screen
 
 
 if __name__ == "__main__":

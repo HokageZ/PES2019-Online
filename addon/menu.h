@@ -41,7 +41,8 @@ template <class T> static void put(void* at, const T& value) {
     FlushInstructionCache(GetCurrentProcess(), at, sizeof value);
 }
 
-static BYTE* game() { return reinterpret_cast<BYTE*>(GetModuleHandle(nullptr)); }
+static BYTE* g_stand_in;            // the tests have no game, only the few places they need
+static BYTE* game() { return g_stand_in ? g_stand_in : reinterpret_cast<BYTE*>(GetModuleHandle(nullptr)); }
 
 static bool right_version() {
     auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(game() + reinterpret_cast<IMAGE_DOS_HEADER*>(game())->e_lfanew);

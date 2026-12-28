@@ -24,6 +24,7 @@ from .edits import Edits
 from .friends import friends_file, open_friends
 from .local import start_pages
 from .net import Node
+from .party import Board, Party
 from .server import Server
 from .presence import PLAYING
 from .stock import StockRule
@@ -62,7 +63,7 @@ class Game:
     """The game that started us."""
 
     def __init__(self, pid):
-        self.pid = pid
+        self.pid, self.board = pid, Board(pid)
         self._shared = mmap.mmap(-1, 64, tagname=f"PES19-Online-{pid}")      # menu.h writes the pressed card here
 
     def choice(self):
@@ -131,7 +132,7 @@ async def serve(friends_path, ended, game=None, clean=lambda: True, restart=None
     server.node = node(friends.key, server.welcome)
     await server.node.start()
     stun = Stun(hosts=(HERE, also(HERE)), report=ME)
-    pages = watch = cares = None
+    pages = watch = cares = shows = None
     wifi = wifi or windows.Wifi()
     try:
         pages = await start_pages(0)
@@ -141,6 +142,8 @@ async def serve(friends_path, ended, game=None, clean=lambda: True, restart=None
         log.info("ready")
         watch = asyncio.create_task(server.presence.run(lambda: not server.online() or server.about()["state"] == PLAYING))
         cares = asyncio.create_task(care_for(server, updater, wifi))
+        if game:
+            shows = asyncio.create_task(Party(server, game.board).run())
         await ended.wait()
     finally:
         if cares:
@@ -149,8 +152,9 @@ async def serve(friends_path, ended, game=None, clean=lambda: True, restart=None
             if updater:
                 updater.paused = False
         stun.stop()
-        if watch:
-            watch.cancel()
+        for task in (watch, shows):
+            if task:
+                task.cancel()
         if pages:
             pages.close()
         try:
