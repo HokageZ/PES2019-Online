@@ -126,10 +126,15 @@ them belongs to the "pre-join room" steps.
    sees `CMD_CHANGE_GAMEPHASE`, `CMD_SET_GAMEMEMBERENV` and `CMD_SET_GAMETEAM`.
 4. At the end each game sends `CMD_CHANGE_GAMEPHASE` END, `CMD_SET_GP_ACHIEVEMENT`,
    `CMD_SEND_STATS_DATA`, `CMD_SEND_GAME_RESULT`, `CMD_REQWATCHL_ROOMLIST` and
-   `CMD_LEAVE_GAME`. After the last one the server must push the room back to `WAITING`,
-   or nobody can start again.
+   `CMD_LEAVE_GAME`. After the first one the server must push the room state `RESULTWAIT`, and
+   after the last one `WAITING`, or nobody can start again. A game cleans up what it knows about
+   the players only when it sees `WAITING` right after `RESULTWAIT` (`0xb28e0f0`). Without that the
+   second match in a room starts with everybody twice: one controller moves two players, and the
+   match breaks off. The games queue these states, so both may come at once.
 5. If a player disappears the other game sends `CMD_SEND_ABNORMALEND` (DISCONN_P2P),
    `CMD_REQ_GAMEADDPOINT`, stats, result and `CMD_LEAVE_ROOM`.
+
+Nobody may enter a room while its match runs: `CMD_JOIN_ROOM_NTL` gets `ERR_ROOMSTATNOTMATCH`.
 
 `tunnel.py` carries step 3 between two PCs. Each game believes it is 127.0.0.5; the other
 player appears at 127.0.0.1 or 127.0.0.9, so both games agree on who has the lower address.
@@ -184,7 +189,12 @@ and `50`. Stream 1 opens channels: `80 <channel>` is answered with `90 <channel>
 | 9 | Input for one frame of the match, see below | Puts `number << 3` in front and sends it to everyone, **also back to the sender**. The match waits until it has everybody's |
 | 10, 12, 15 | Pieces for all others | Puts `0x4000 \| number << 4` (2 bytes) in front and passes them on |
 | 14 | Pieces for one player, after `0x8000 \| receiver << 9` (2 bytes) | Takes that off, puts the same as above in front |
-| 11, 13 | Settings and a small status for the server | Nothing; the games do not miss an answer |
+| 11 | Settings for the server | Nothing; the games do not miss an answer |
+| 13 | How many frames it played in the last quarter of a second | Tells it how many inputs the server added for its players, see below |
+
+The games do not open their channels at the same moment. What arrives on 9, 10 and 12 for a game that
+has not opened them yet must be kept for it: inputs are only counted, so one that is missing makes
+all later ones count for the wrong frame.
 
 10 is the big exchange while the match loads. 12 is `frame:u32 | checksum:u32` (little-endian)
 about every second: equal numbers from all games mean they show the same match. Messages on 14
@@ -201,10 +211,11 @@ measure the delay and works out how many it would need, but it does not send mor
 Our relay therefore repeats a `fa` of a player who is far away as often as needed. All
 games see the same, and from then on that player's inputs arrive this many frames earlier.
 
-Konami's relay probably did the same, because the game can be told about it: on channel 13 it
-takes messages of pairs (player, how many), 4 bits each, and adds them up for its statistics.
-Without them it misses nothing. What the games send on channel 13 is how many frames they played
-in the last quarter of a second.
+That game has to know before they arrive. On channel 13 it takes one byte for each of its players,
+`which << 4 | how many` with `0x80` set for the first one (`0x10c49e0`), and adds them up. It compares
+its own inputs plus these with those that came back (`0xbbee7d0`). If more come back than it knows
+of, its match runs at half speed. It can't be told that some are left out again, so what was
+added stays until the match is over, and a line that is slow only for a moment gets none.
 
 ## The Online page
 
@@ -226,6 +237,9 @@ four versions; the settings of the fourth are made in `0xbc1f3a0`).
 
 - **Size.** Delay of the line plus four times its unevenness (`0xbc76160`), from 1 frame up to half a second.
   It is also the time until the player's own button does something. Above 5 frames the two PCs share the rest.
+  Each game measures how long it waits for the other. The two numbers together are the way there and back, and
+  half of the sum is used (`0xbc20130`). So it already waits for one way only. Measured with two copies on
+  one PC and 40 to 55 ms added each way: 89 and 3 ms, 8.6 and 1.0 frames, which makes 4.8 for both.
 - **Too small.** When an input is missing, the match stands still. The buffer grows at once if that happens
   within half a second again, and shrinks slowly after 10 seconds without it.
 - **Catching up.** With more inputs waiting than planned, the match runs at 1 to 3 times its speed
@@ -255,7 +269,9 @@ The number 54 itself (`0x2f7e730`) must stay: more than a thousand places in the
 
 Each game works the match out by itself, so all of them need the same speed: the helpers tell each other a
 number, `rules`, that goes up when matches run differently than before, and a PC with another number is not
-let in. For each minute of an online match the add-on writes to `addon.log` how long it ran at 60.
+let in. For each minute of an online match the add-on writes to `addon.log` how long it was set to 60. That is
+not how fast it really ran. In a 1 v 1 match `helper.log` shows that: a game sends one packet for each
+frame, so 3600 packets in 60 s mean full speed.
 
 ## Without the online part
 

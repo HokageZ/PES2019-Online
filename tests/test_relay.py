@@ -67,6 +67,10 @@ class Game:
         for channel in channels:
             self.stream(1).write(bytes((0x80, channel)))
 
+    def close(self, *channels):
+        for channel in channels:
+            self.stream(1).write(bytes((0x40, channel)))
+
     def say(self, channel, unit, loose=None):
         self.stream(channel).write(unit, loose)
 
@@ -118,8 +122,14 @@ class Match(Party):
             twice = r.Twice()
             game.send = lambda p, i=i, twice=twice: self.travel(i, lambda data=twice.pack(p): self.arrive(i, twice.unpack(data)))
             game.played, game.log, game.queues = 0, [], [[] for _ in ways]
+            game.sent = game.back = game.told = 0
             for _ in range(r.LEAD):
-                game.say(9, b"\xfa")
+                self.move(game, b"\xfa")
+
+    @staticmethod
+    def move(game, unit):
+        game.say(9, unit)
+        game.sent += 1
 
     def arrive(self, i, packets):
         for packet in packets:
@@ -134,12 +144,17 @@ class Match(Party):
         before, packets = [g.played for g in self.games], 0
         for step in range(round(seconds * 60)):
             for i, game in enumerate(self.games):
+                for told in game.got.pop(13, []):
+                    assert len(told) == 1 and told[0] & 0xF0 == 0x80
+                    game.told += told[0] & 15
                 for unit in game.got.pop(9, []):
                     game.queues[(unit[0] >> 3) - 1].append(unit[1:])
+                    game.back += unit[0] >> 3 == i + 1
+                assert game.back <= game.sent + game.told, "inputs came back that the game knows nothing of"
                 if all(game.queues):
                     game.log.append(tuple(q.pop(0) for q in game.queues))
                     game.played += 1
-                    game.say(9, bytes((0xD0, i, game.played & 255)) if game.played % 20 == 0 else b"\xfa")
+                    self.move(game, bytes((0xD0, i, game.played & 255)) if game.played % 20 == 0 else b"\xfa")
                 game.tick()
             self.clock.pass_(1 / 60)
         return [(g.played - b) / seconds for g, b in zip(self.games, before)]
@@ -311,20 +326,68 @@ class Distance(unittest.TestCase):
             game.got.pop(9, None)
             game.queues = [[] for _ in match.games]
             game.say(r.CHANNELS, bytes((0x40, 9, 0x80, 9)))
+            game.sent = game.back = game.told = 0
             for _ in range(r.LEAD):
-                game.say(9, b"\xfa")
+                match.move(game, b"\xfa")
         match.play(3)
         self.assertGreater(min(match.play(5)), 57)
 
     def test_with_packets_lost(self):
         self.check([0, 0.05, 0.08], loss=0.03)
 
-    def test_the_delay_goes_away_when_the_line_gets_better(self):
-        match, extra = self.check([0, 0.12])
-        match.ways = [0, 0.02]
-        match.play(40)
-        self.assertLess(match.relay.players[2].extra, extra[1] - 6)
+    def test_a_short_trouble_adds_no_delay(self):
+        match, extra = self.check([0, 0.06])
+        for _ in range(4):
+            match.ways = [0, 0.25]
+            match.play(0.3)
+            match.ways = [0, 0.06]
+            match.play(5)
+        self.assertLessEqual(match.relay.players[2].extra, extra[1] + 1)
         self.assertGreater(min(match.play(5)), 57)
+
+    def test_a_line_that_stays_longer_gets_more(self):
+        match, extra = self.check([0, 0.03])
+        match.ways = [0, 0.1]
+        match.play(6)
+        self.assertGreater(match.relay.players[2].extra, extra[1] + 5)
+        self.assertGreater(min(match.play(5)), 57)
+
+    def test_a_game_that_still_loads_gets_no_delay_for_it(self):
+        match = Match([0, 0.05])
+        match.ways = [0, 0.5]                                  # it answers late, for its first inputs only
+        match.play(1)
+        match.ways = [0, 0.05]
+        match.play(10)
+        self.assertLess(match.relay.players[2].extra, 11)
+        self.assertGreater(min(match.play(5)), 57)
+
+    def test_games_that_open_their_channels_at_different_moments(self):
+        """As the real ones do: one of them has sent its first units before the other listens."""
+        party = Party(2)
+        a, b = party.games
+        for match in range(3):
+            for game in (a, b):
+                game.close(9, 10, 12)
+            party.run(0.3)
+            a.say(9, b"late")                                  # nobody listens, and the match is over
+            party.run(0.1)
+            for game in (a, b):
+                game.got = {}
+            a.open(9, 10, 12)
+            a.close(9, 10, 12)
+            a.open(9, 10, 12)
+            for channel in (9, 10, 12):
+                a.say(channel, b"1")
+            party.run(0.2)
+            self.assertEqual((a.got[9][-1], b.got.get(9), b.got.get(10)), (b"\x081", None, None))
+            a.say(9, b"2")
+            b.open(9, 10, 12)
+            b.say(9, b"1")
+            a.say(9, b"3")
+            party.run(0.3)
+            self.assertEqual([u for u in b.got[9] if u[0] == 8], [b"\x081", b"\x082", b"\x083"])
+            self.assertEqual((b.got[10], b.got[12]), ([b"\x40\x101"], [b"\x40\x101"]))
+            self.assertEqual([u for u in a.got[9] if u[0] == 16], [b"\x101"])
 
     def test_only_quiet_frames_are_repeated(self):
         match, _ = self.check([0, 0.1])

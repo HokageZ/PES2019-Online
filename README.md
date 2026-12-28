@@ -203,6 +203,8 @@ tactics.
 The host's PC passes everybody's moves on, so the one with the best connection should host. If a
 friend is far away, only *their* buttons react a little later; the match keeps its speed.
 
+Nobody can join while a match runs. Wait until it is over, then choose **Join** again.
+
 </details>
 
 <details>
@@ -250,6 +252,10 @@ After an online match, the first page of the setup program shows how the line to
 the delay, how much was lost on the way, and whether the match went **straight to your friend** or
 **through a relay**. Press it to see what helps.
 
+**Why buttons react later than offline:** both games wait for the moves of the other player, so that both
+show the same match. With 120 ms there and back that is about 5 frames. This is distance, and no
+setting of the mod takes it away. When the delay jumps up and down, the match also stops for a moment.
+
 - **Use a cable** instead of Wi-Fi, on both PCs. This helps most when a match stops for a moment and
   then runs too fast.
 - **Turn on UPnP** in your router if it says *through a relay*. A direct line is usually much
@@ -283,22 +289,23 @@ tell when both of you have the same patch.
 
 ## What works
 
-This is a young project. Here is what has really been tried, as of version 0.6.0.
+This is a young project. Here is what has really been tried, as of version 0.6.1.
 
 <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> Works &nbsp;&nbsp; <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> Partly proven &nbsp;&nbsp; <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> Not tried yet
 
 | Status | What | How it was tried |
 |:-:|:--|:--|
 | <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> | Host, friend code, Join, a full 1 v 1 match, back to the room | In the real game, two copies on one PC |
-| <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> | Full 1 v 1 matches with a friend on another network | Two matches with 0.4.1, from kick-off to the final whistle |
+| <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> | Full 1 v 1 matches with a friend on another network | Several matches with 0.4.1 to 0.6.0, from kick-off to the final whistle. Buttons react later than offline, see [Connection](#connection) |
 | <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> | Friends list, who is online | In the real game, two copies on one PC |
 | <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> | Edits put away and brought back, also when the game is killed | In the real game, with one edited player |
 | <img src="docs/images/icons/works.svg" width="18" height="18" alt="Works"> | Install, update, uninstall | Afterwards the game folder was identical to before |
+| <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | A second match in the same room | Broke in 0.6.0: one controller moved two players. The cause is found and repaired in 0.6.1, not proven in the real game yet |
 | <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Friends behind Host | Used to host a match with a friend; not every row tried |
 | <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Team match | In the real game, two copies on one PC, up to the 80th minute and always the same picture. More players only in a simulation |
-| <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Team match with friends far away | Full speed in a simulation with up to 290 ms there and back and 3% of the packets lost. Not in the real game yet |
+| <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Team match with friends far away | One real try with 0.6.0 broke off at the start. 0.6.1 repairs the likely cause. Full speed only in a simulation so far |
 | <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Updates by itself | 0.5.0 updated itself to 0.6.0 from this page, in a test folder instead of a real game |
-| <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Online matches at Game Speed +2 | Checked with the game's own speed code, outside of a match. Needs 0.5.0 or newer |
+| <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Online matches at Game Speed +2 | 1 v 1 matches with a friend ran at 60 frames a second. Needs 0.5.0 or newer |
 | <img src="docs/images/icons/partly.svg" width="18" height="18" alt="Partly"> | Lost packets repaired | With two copies of the helper on one PC and 3% thrown away on purpose. How much it helps a match is only simulated |
 | <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Offline mode | Automatic tests only, not in the real game yet |
 | <img src="docs/images/icons/open.svg" width="18" height="18" alt="Not tried yet"> | Rematch in a team room, a player leaving in the middle | Not tried yet |

@@ -1,4 +1,5 @@
 """Simulated players meeting in lobbies and rooms."""
+import logging
 import unittest
 
 from pes19.server import OPEN_COMMANDS, Server
@@ -261,11 +262,46 @@ class Lobby(ServerCase):
             for p in (ana, ben):
                 self.assertEqual([(s["event"], s["state"]) for s in p.states], [("StateChanged", "SETENV")])
             await self.ok(ana, "CMD_LEAVE_GAME", pid=ana.pid)
-            self.assertEqual(self.server.hall.rooms[room].state, "SETENV")     # ben is not back yet
+            self.assertEqual(self.server.hall.rooms[room].state, "RESULTWAIT")     # ben is not back yet
+            await self.ok(ana, "CMD_ENTRY_GAME", entry="TRUE", side="HOME")        # ana can't wait
             await self.ok(ben, "CMD_LEAVE_GAME", pid=ben.pid)
             await settle()
-            for p in (ana, ben):
-                self.assertEqual([s["state"] for s in p.states], ["SETENV", "WAITING"])
+            for p in (ana, ben):        # without RESULTWAIT the games play the next match with everybody twice
+                self.assertEqual([s["state"] for s in p.states], ["SETENV", "RESULTWAIT", "WAITING"])
+
+    async def test_nobody_joins_a_running_match(self):
+        ana, ben, room = await self.pair(max_players=4)
+        for p, side in ((ana, "HOME"), (ben, "AWAY")):
+            self.assertEqual(await p.stock_check(), "NOERR")
+            await self.ok(p, "CMD_ENTRY_GAME", entry="TRUE", side=side)
+        cem = await self.in_lobby("cem")
+        await self.ok(ana, "CMD_SET_GAMEMEMBER")
+        await self.fails("ERR_ROOMSTATNOTMATCH", cem, "CMD_JOIN_ROOM_NTL", room_id=room, password="")
+        await self.ok(ana, "CMD_LEAVE_GAME", pid=ana.pid)
+        await self.fails("ERR_ROOMSTATNOTMATCH", cem, "CMD_JOIN_ROOM_NTL", room_id=room, password="")
+        await ben.menu.close()                                                     # never comes back
+        await settle()
+        await self.ok(cem, "CMD_JOIN_ROOM_NTL", room_id=room, password="")
+
+    async def test_a_start_that_is_called_off_opens_the_room_again(self):
+        ana, ben, room = await self.pair()
+        for p, side in ((ana, "HOME"), (ben, "AWAY")):
+            self.assertEqual(await p.stock_check(), "NOERR")
+            await self.ok(p, "CMD_ENTRY_GAME", entry="TRUE", side=side)
+        await self.ok(ana, "CMD_SET_GAMEMEMBER")
+        for p, side in ((ana, "HOME"), (ben, "AWAY")):
+            await self.ok(p, "CMD_ENTRY_GAME", entry="FALSE", side=side)
+        self.assertEqual(self.server.hall.rooms[room].state, "WAITING")
+
+    async def test_the_log_says_why_a_match_ended(self):
+        ana, _, _ = await self.pair()
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, logging.CRITICAL)
+        with self.assertLogs("pes19", "INFO") as logs:
+            await self.ok(ana, "CMD_CHANGE_GAMEPHASE", phase="ENTRY", gtimer=0)
+            await self.ok(ana, "CMD_SEND_ABNORMALEND", reason="DISCONN_SC", error_code="GNCX352_0x20000000" + "x" * 99)
+        self.assertIn("CMD_CHANGE_GAMEPHASE phase='ENTRY' -> NOERR", logs.output[0])
+        self.assertIn("reason='DISCONN_SC' error_code='GNCX352_0x20000000xxxxxxxxxxxxxxxxxxxxxx' -> NOERR", logs.output[1])
 
     async def test_opponent_vanishes_in_a_match(self):
         ana, ben, room = await self.pair()

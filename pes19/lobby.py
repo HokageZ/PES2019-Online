@@ -68,7 +68,8 @@ class Room:
         self.password, self.max_players = password, max_players
         self.members = {}
         self.owner = 0
-        self.state = "WAITING"            # SETENV from everybody's start until the last player is back
+        self.state = "WAITING"            # SETENV from everybody's start, RESULTWAIT from the first player back until the last
+        self.in_match = set()             # who has not come back from it yet
         self.env, self.options = dict(DEFAULT_ENV), options
         self._entry = itertools.count(1)
 
@@ -81,6 +82,7 @@ class Room:
     def leave(self, pid):
         """Remove a player; True when that moved ownership to someone else."""
         del self.members[pid]
+        self.in_match.discard(pid)
         if self.owner != pid:
             return False
         self.owner = min(self.members.values(), key=lambda m: m.entry_no).pid if self.members else 0
@@ -102,9 +104,13 @@ class Room:
     def drop_side(self, pid):
         """Stop playing and watch instead."""
         self.members[pid].side, self.members[pid].game_no = "", WATCHING
+        self.in_match.discard(pid)
 
     def playing(self):
         return any(m.side for m in self.members.values())
+
+    def start(self):
+        self.in_match = {m.pid for m in self.members.values() if m.side}
 
     def set_env(self, env):
         if not isinstance(env, dict):

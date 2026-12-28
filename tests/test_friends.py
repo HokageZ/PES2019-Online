@@ -525,6 +525,10 @@ class HostAndJoin(ServerCase):
         await guest.menu.ask("CMD_GET_LOBBYLIST")
         await self.told(guest, FRIEND_ROWS, "YOUR FRIEND IS NOT HOSTING YET")
         await guest.menu.ask("CMD_GET_LOBBYLIST")
+        self.server._in_match = lambda: True
+        self.server._hosting = lambda: True
+        await self.told(guest, FRIEND_ROWS, "YOUR FRIEND IS IN A MATCH")
+        await guest.menu.ask("CMD_GET_LOBBYLIST")
         del self.network[self.server.node.address]
         await self.told(guest, FRIEND_ROWS, "YOUR FRIEND IS OFFLINE")
         self.assertEqual(await self.pick(guest, HOST_ROW), "NOERR")                    # still works alone

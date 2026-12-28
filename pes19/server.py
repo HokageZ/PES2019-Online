@@ -68,6 +68,8 @@ NOTHING = {
         "CMD_ADD_SCORE", "CMD_ADD_FOUL", "CMD_SET_GAMEPLAYER_PLAYTIME", "CMD_SEND_STATS_DATA", "CMD_SEND_MATCH_ANALYZE",
         "CMD_SEND_GAME_RESULT", "CMD_SEND_ABNORMALEND", "CMD_REQ_GAMEADDPOINT"), {}),
 }
+# What a game says about the course of a match and why it ended. Goes into the log: it is all there is after a crash.
+TELLING = "phase", "reason", "gameend_reason", "error_code"
 # What a friend's game may ask of this PC, and what this PC may be told by a friend's.
 CATCH_UP = 0.3, 1.5, 4      # seconds after a game says it is connected; it may need a moment to listen
 SHARED = {
@@ -122,6 +124,7 @@ UPDATE_READY = notice("YOUR UPDATE IS READY", "Your friend has a newer version o
                       "start it again: then you have it too.")
 OLD_CODE = notice("THIS CODE IS NOT VALID ANY MORE", "Ask your friend for a new one. They find it behind Host.")
 FULL = notice("YOUR FRIEND'S LOBBY IS FULL", "Go back and try again later.")
+IN_MATCH = notice("YOUR FRIEND IS IN A MATCH", "Nobody can join while it runs. When it is over, go back and choose Join again.")
 EDITED = notice("YOU HAVE EDITED PLAYERS", "Online everyone plays with the normal players. Go back and choose Restart: the game opens again "
                 "without your edits. They are kept safe and return when you close the game.")
 ROOM_LIST, PLAYER_LIST = "CMD_REQWATCHL_ROOMLIST", "CMD_REQWATCHL_ROOMPLAYERLIST_NTL"
@@ -367,6 +370,9 @@ class Server:
     def _hosting(self):
         return any(s.place and not s.friend and not s.remote for s in self._sessions)
 
+    def _in_match(self):
+        return any(s.room and s.room.state != "WAITING" for s in self._sessions if not s.friend)
+
     def _moved(self, session, message):
         """The game on this PC opened a port for direct traffic."""
         session.address = address(message)
@@ -432,6 +438,7 @@ class Server:
         result = "ERR_NOTREGISTERED" if not self.friends.admits(channel.peer, secret) else \
             DIFFERENT if self.presence.version(hello) else \
             "ERR_LOBBYNOTFOUND" if not self._hosting() else \
+            "ERR_ROOMSTATNOTMATCH" if self._in_match() else \
             OTHER if (hello.get("team") is True) != self.about()["team"] else \
             "ERR_LOBBYUSERMAX" if len(self._sessions) >= self.config["max_connections"] else OK
         log.info("a friend's PC called -> %s", result)
@@ -485,7 +492,7 @@ class Server:
                 self.friends.forget(friend, block=False)
             self._enter_own(session, self._we_are_old() if str(error) == presence.NEWER else {
                 "ERR_NOTREGISTERED": OLD_CODE, "ERR_LOBBYUSERMAX": FULL, presence.OLDER: FRIEND_OLD,
-                "ERR_LOBBYNOTFOUND": NOT_HOSTING, OTHER: OTHER_KIND}.get(str(error), AWAY))
+                "ERR_LOBBYNOTFOUND": NOT_HOSTING, "ERR_ROOMSTATNOTMATCH": IN_MATCH, OTHER: OTHER_KIND}.get(str(error), AWAY))
 
     def _we_are_old(self):
         if not self.updater:
@@ -611,7 +618,8 @@ class Server:
                 reply.update(handler(session, message) or {})
             except GameError as e:
                 reply["result"] = str(e)
-        log.log(logging.DEBUG if name in QUIET else logging.INFO, "%s %s -> %s", session.peer, name, reply["result"])
+        told = "".join(f" {key}={str(message[key])[:40]!r}" for key in TELLING if message.get(key))
+        log.log(logging.DEBUG if name in QUIET else logging.INFO, "%s %s%s -> %s", session.peer, name, told, reply["result"])
         return reply
 
     def _record(self, session, message):
@@ -836,6 +844,8 @@ class Server:
         if session.room:
             raise GameError("ERR_ALREADYINROOM")
         room = self.hall.find(place, message.get("room_id"), message.get("password"))
+        if room.state != "WAITING":       # the games can't take anybody in during a match: it ends for all of them
+            raise GameError("ERR_ROOMSTATNOTMATCH")
         owner = room.members[room.owner]
         self._enter(session, room, "UPDATE")
         return {"room_owner": {"pid": owner.pid, "pname": {"name": owner.name}, **owner.address},
@@ -876,6 +886,8 @@ class Server:
         room = self._room(session)
         if message.get("entry") in ("NO", "OFF", "FALSE"):
             room.drop_side(session.pid)
+            if not room.in_match:
+                self._match_over(room)
         elif not self._may_play(session):
             log.warning("%s: stock players not verified, side refused", session.peer)
             raise GameError(NOT_STOCK)
@@ -888,6 +900,7 @@ class Server:
     def do_set_gamemember(self, session, message):
         """The owner's game says this once everybody has pressed start."""
         room = self._owned(session)
+        room.start()
         self._set_state(room, "SETENV")
 
     def _set_state(self, room, state):
@@ -903,12 +916,23 @@ class Server:
                                                   "password": room.password if s.pid == room.owner else ""})
 
     def do_leave_game(self, session, message):
-        """Every game says this on its way back from a match. The last one opens the room again."""
+        """Every game says this on its way back from a match."""
         room = self._room(session)
         room.drop_side(session.pid)
         self._member_changed(room, session.pid)
-        if not room.playing():
-            self._set_state(room, "WAITING")
+        self._match_over(room)
+
+    def _match_over(self, room):
+        """Somebody is back from the match; the last one opens the room again.
+
+        It takes both steps. A game gets ready for the next match when RESULTWAIT turns into
+        WAITING. If it goes straight to WAITING, the game keeps the players of the last match and
+        adds everyone again: one controller moves two players, and the match breaks off.
+        """
+        if room.state != "WAITING":
+            self._set_state(room, "RESULTWAIT")
+            if not room.in_match:
+                self._set_state(room, "WAITING")
 
     def do_get_entry_game(self, session, message):
         return self._room(session).entries()
@@ -1057,8 +1081,8 @@ class Server:
         if new_owner:
             self._member_changed(room, room.owner)
             self._tell_state(room, "OwnerChanged")
-        if not room.playing():
-            self._set_state(room, "WAITING")
+        if not room.in_match:
+            self._match_over(room)
 
     def _leave_lobby(self, session):
         self._leave_room(session)

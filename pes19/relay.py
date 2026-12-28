@@ -39,14 +39,20 @@ AHEAD = 4096                      # units a game may be ahead of what has arrive
 UNDER_WAY = 600                   # units of a stream sent and not confirmed yet: 22 inputs a frame for almost half a second
 BACKLOG = 20000                   # units waiting for a game that does not take them any more
 SAME = b"\xfa"                    # an input: as in the frame before
+LATE = 2000                       # units kept for a game that has not opened their channel yet
 FRAMES = 60                       # of a match in one second
 LEAD = 2                          # a game sends its input this many frames before the match needs it
 MOST_EXTRA = 30                   # frames we add to that at most, half a second
+RESERVE = 0.1                     # seconds of them at most that are for an uneven line
+MOST_ADDED = 15                   # frames in one step, more do not fit into the message to the game
+STEADY = 2                        # seconds until we believe that a line has got longer
+FEW = 30                          # inputs we must have measured before; a game that still loads answers late
 
-LINK, CHANNELS, MEMBERS, INPUT = 0, 1, 5, 9            # streams with a meaning of their own
+LINK, CHANNELS, MEMBERS, INPUT, ADDED = 0, 1, 5, 9, 13         # streams with a meaning of their own
 # What the games use a channel for: talk with the server, to one player, to everyone else.
 SERVER, ONE, OTHERS = 0, 1, 2
-USE = {MEMBERS: SERVER, INPUT: SERVER, 10: OTHERS, 11: SERVER, 12: OTHERS, 13: SERVER, 14: ONE, 15: OTHERS}
+USE = {MEMBERS: SERVER, INPUT: SERVER, 10: OTHERS, 11: SERVER, 12: OTHERS, ADDED: SERVER, 14: ONE, 15: OTHERS}
+MATCH = INPUT, 10, 12             # what the games count: not one unit may be missing there
 
 
 # --- encryption ---------------------------------------------------------
@@ -297,8 +303,13 @@ class Player:
         self.streams = {n: Stream(n) for n in (LINK, CHANNELS)}
         self._packets, self._receipt, self._command = 0, None, b""
         self._last, self.trip = 0, 0.05   # when we last sent; seconds there and back
-        self.way, self.sway = 0.0, 0.0    # seconds until an input is confirmed, and how much that varies
-        self.extra, self._calm = 0, 0     # frames added to this player's inputs; since when we need fewer
+        self._kept = {}                   # channel -> [(sender, unit)] from before it was open
+        self._new_match()
+
+    def _new_match(self):
+        self._ways = collections.deque(maxlen=60)       # seconds until an input was confirmed
+        self.extra, self._told = 0, 0     # frames added to this player's inputs; those the game has been told of, but not added yet
+        self._short, self._since = 0, 0   # frames that are missing, and since when
 
     def received(self, packet):
         self.heard = self.relay.clock()
@@ -324,9 +335,7 @@ class Player:
             if (trip := stream.confirmed(part.expected, self.heard)) is not None:
                 self.trip += (trip - self.trip) / 8
             if part.stream == INPUT and stream.took is not None:
-                self.way = self.way or stream.took
-                self.sway += (abs(stream.took - self.way) - self.sway) / 16
-                self.way += (stream.took - self.way) / 16
+                self._ways.append(stream.took)
                 stream.took = None
             for start, units in part.runs:
                 for unit in stream.arrived(start, units):
@@ -334,6 +343,9 @@ class Player:
             for group, units in enumerate(part.loose):
                 for unit in units:
                     self.relay.unit(self, part.stream, unit, group)
+        for channel in [c for c in self._kept if self._ready(c)]:
+            for _, unit in self._kept.pop(channel):
+                self.write(channel, unit)
         self.soon()
 
     def stream(self, number):
@@ -357,13 +369,37 @@ class Player:
             if command == 0x80:
                 self.open.add(channel)
                 if channel == INPUT:
-                    self.extra = 0        # a new match: nothing of ours waits there yet
+                    self._new_match()
                 self.stream(CHANNELS).write(bytes((0x90, channel)))
             elif command == 0x40:
                 self.open.discard(channel)
+                self._kept.pop(channel, None)
+                self.relay.finished(self.number, channel)
                 self.stream(CHANNELS).write(bytes((0x50, channel)))
             if channel == MEMBERS:
                 self.relay.changed()
+
+    def _ready(self, channel):
+        """The game has opened it and knows that we know."""
+        return channel in self.open and not self.stream(CHANNELS).waiting()
+
+    def pass_on(self, sender, channel, unit, loose):
+        """From another game. They do not start a match at the same moment, and the first units may be
+        here before this game listens. It would never notice that it missed them: it counts inputs, and
+        all later ones would be for the wrong frame."""
+        if channel in MATCH and loose is None and MEMBERS in self.open and (channel in self._kept or not self._ready(channel)):
+            kept = self._kept.setdefault(channel, [])
+            if len(kept) < LATE:
+                kept.append((sender, unit))
+        elif channel in self.open:
+            self.write(channel, unit, loose)
+
+    def forget(self, sender, channel=None):
+        """Their match is over; what they sent for it must not end up in the next one."""
+        for number in [c for c in self._kept if channel in (None, c)]:
+            self._kept[number] = [k for k in self._kept[number] if k[0] != sender]
+            if not self._kept[number]:
+                del self._kept[number]
 
     def write(self, channel, unit, loose=None):
         stream = self.stream(channel)
@@ -410,19 +446,33 @@ class Player:
         frames, the match has to wait for this player in every frame and runs in slow motion. So
         we repeat an input of theirs a few times. All games see the same, their match stays the
         same, and from then on this player's inputs come that many frames earlier.
+
+        A game compares the inputs it sent with those that came back. So it has to know of ours before
+        they arrive. It can't be told that we leave some out again: they stay until the match is over,
+        and a line that is slow only for a moment gets none.
         """
-        if unit != SAME:
+        if unit != SAME or ADDED not in self.open:
             return [unit]
-        needed = min(MOST_EXTRA, max(0, math.ceil((self.way + 3 * self.sway) * FRAMES) + 1 - LEAD))
-        now = self.relay.clock()
-        if needed > self.extra:
-            added, self.extra = needed - self.extra, needed
+        if self._told:
+            if self.stream(ADDED).waiting():
+                return [unit]
+            added, self._told = self._told, 0
+            self.extra += added
             return [unit] * (1 + added)
-        if needed > self.extra - 2:
-            self._calm = now
-        elif now - self._calm > 10:       # fewer have been enough for a while: leave one out
-            self.extra, self._calm = self.extra - 1, now - 9
-            return []
+        if len(self._ways) < FEW:
+            return [unit]
+        ways = sorted(self._ways)
+        usual, most = ways[len(ways) // 2], ways[len(ways) * 8 // 10]
+        needed = math.ceil((usual + min(most - usual, RESERVE)) * FRAMES) + 1 - LEAD
+        short, now = min(MOST_EXTRA, needed) - self.extra, self.relay.clock()
+        if short <= 0:
+            self._short = 0
+            return [unit]
+        self._short, self._since = (min(self._short, short), self._since) if self._short else (short, now)
+        if now - self._since >= STEADY or not self.extra and short > LEAD:
+            self._told, self._short = min(self._short, MOST_ADDED), 0
+            self.write(ADDED, bytes([0x80 | self._told]))        # 0x80: the first player at that PC
+            log.info("relay: player %d is %d ms away, %d frames added", self.number, usual * 1000, self.extra + self._told)
         return [unit]
 
     def close(self):
@@ -462,8 +512,13 @@ class Relay:
         if player := self.players.pop(number, None):
             known = MEMBERS in player.open
             player.close()
+            self.finished(number)
             if known:
                 self.changed()
+
+    def finished(self, number, channel=None):
+        for player in self.players.values():
+            player.forget(number, channel)
 
     def close(self):
         for player in self.players.values():
@@ -485,8 +540,7 @@ class Relay:
         if channel == INPUT:              # the sender's own comes back too: the match runs on what the relay says
             for unit in sender.inputs(unit):
                 for player in list(self.players.values()):
-                    if INPUT in player.open:
-                        player.write(INPUT, bytes([sender.number << 3]) + unit, loose)
+                    player.pass_on(sender.number, INPUT, bytes([sender.number << 3]) + unit, loose)
         elif use != SERVER and unit:
             receiver = None
             if use == ONE:
@@ -495,8 +549,8 @@ class Relay:
                 receiver, unit = unit[0] >> 1 & 31, unit[2:]
             unit = (0x4000 | sender.number << 4).to_bytes(2, "big") + unit
             for player in list(self.players.values()):
-                if player is not sender and channel in player.open and receiver in (None, player.number):
-                    player.write(channel, unit, loose)
+                if player is not sender and receiver in (None, player.number):
+                    player.pass_on(sender.number, channel, unit, loose)
 
 
 class Door(asyncio.DatagramProtocol):
