@@ -135,6 +135,9 @@ class Party:
 
     def tell_guests(self):
         """Each guest's PC, whenever something changed."""
+        for room in self.server.hall.rooms.values():
+            if room.random and room.state == "WAITING" and not self._everyone(room):
+                room.random = False                                  # both games or none; and never in the middle of a match
         for session in [s for s in self.server._sessions if s.friend]:
             room = session.room
             now = describe(room, {s.pid: self._delay(s) for s in self.server._in_room(room)}, self._everyone(room)) if room else None
@@ -152,10 +155,10 @@ class Party:
             room = self.server.theirs
         if room:
             hosting = mine.room is not None and mine.room.owner == mine.pid
-            random = room["random"] and room["everyone"]
+            random = room["random"] and (room["everyone"] or room["playing"])
             text = room_lines(room, mine.pid, 0 if hosting else self._delay(mine))
             if self.board.able() & DRAWN_PLAYERS and not room["team"]:
-                words = "Everyone gets drawn players" if room["everyone"] else "Someone here needs the update"
+                words = "Both draw from four strong squads" if room["everyone"] else "Someone here needs the update"
                 text += line("random", "on" if random else "off", "yours" if hosting and room["everyone"] else "theirs", words)
             text += self._friends(room, hosting)
         if self.news and self.clock() - self.news[0] < NEWS_TIME and self.server.about()["state"] != presence.PLAYING:

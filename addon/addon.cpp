@@ -12,7 +12,7 @@
 
 #include "menu.h"
 #include "controls.h"
-#include "room.h"
+#include "drawn.h"
 
 static const char* const kNames[] = {
 #include "names.inc"
@@ -339,9 +339,10 @@ static void start_party_screen() {
     g_changed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (!g_changed || !enter_room_menu(jump_to)) return say("the room screen stays as the game has it");
     if (!draw_on_top()) return say("the room screen stays as the game has it: nothing can be drawn on top");
-    g_shared->able = kHasScreen;
+    bool drawn = draw_players(jump_to, say);
+    g_shared->able = drawn ? kHasScreen | kHasRandom : kHasScreen;
     CloseHandle(CreateThread(nullptr, 0, paint, nullptr, 0, nullptr));
-    say("the room has its own screen; F9 leads to the game's");
+    say("the room has its own screen%s; F9 leads to the game's", drawn ? ", with random selection" : ", without random selection");
 }
 
 static DWORD WINAPI work(void*) {

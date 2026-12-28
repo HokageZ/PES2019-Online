@@ -118,6 +118,21 @@ class Screen(FriendsCase):
         ours, theirs = await self.shown(self.host, self.other)
         self.assertEqual((ours.random, theirs.random), (False, False))
 
+    async def test_random_selection_stays_as_it_is_during_a_match(self):
+        await self.in_a_room()
+        self.host.board.given = [(SET_RANDOM, 1)]
+        await self.shown(self.host, self.other)
+        room, = self.server.hall.rooms.values()
+        room.state = "SETENV"                                        # both chose READY
+        self.host.board.given = [(SET_RANDOM, 0)]
+        late = next(s for s in self.server._sessions if s.friend)
+        late.able = 0                                                # as if somebody without it came to watch
+        ours, theirs = await self.shown(self.host, self.other)
+        self.assertEqual((ours.random, theirs.random), (True, True))
+        room.state = "WAITING"                                       # the next one is without
+        ours, theirs = await self.shown(self.host, self.other)
+        self.assertEqual((ours.random, theirs.random, room.random), (False, False, False))
+
     async def friends_without_a_room(self, team=False):
         """host sits in a room alone; guest is their friend and looks at the game's menus."""
         self.guest = await self.pc("guest")
