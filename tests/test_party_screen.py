@@ -47,20 +47,20 @@ class Screen(unittest.TestCase):
 
     def test_it_stands_in_for_the_room_only(self):
         text = "text=" + self.file("room.txt", ROOM)
-        before, inside, dialog, again, left = self.play("wait", "look", text, "wait", "look", "covered", "wait", "look", "free", "wait", "look",
+        before, inside, dialog, again, left = self.play("wait", "look", text, "shown", "look", "covered", "wait", "look", "free", "wait", "look",
                                                         "out", "wait", "look")
         self.assertEqual([s["button"] for s in (before, inside, dialog, again, left)], [GAME, BLUE, GAME, BLUE, GAME])
         self.assertEqual(inside["friend"], PAPER)
 
     def test_the_games_menu_stays_at_work(self):
         text = "text=" + self.file("room.txt", ROOM)
-        down, pressed = self.play(text, "wait", "down", "down", "look", "ok", "look")
+        down, pressed = self.play(text, "shown", "down", "down", "look", "ok", "look")
         self.assertEqual((down["menu"], down["moves"], down["button"]), ("3", "2", GREEN))       # READY is not the chosen one any more
         self.assertEqual((pressed["presses"], pressed["orders"].strip()), ("1", ""))
 
     def test_the_friends_column_is_ours(self):
         text = "text=" + self.file("random.txt", ROOM + RANDOM)
-        over, asked, back = self.play(text, "wait", "right", "look", "ok", "down", "ok", "down", "ok", "look", "left", "down", "look")
+        over, asked, back = self.play(text, "shown", "right", "look", "ok", "down", "ok", "down", "ok", "look", "left", "down", "look")
         self.assertEqual((over["friends"], over["menu"], over["moves"]), ("1", "1", "0"))
         self.assertEqual((asked["orders"].split(), asked["presses"], asked["moves"]), (["2:1", "1:7"], "0", "0"))   # nothing for Kim, who is away
         self.assertEqual((back["friends"], back["menu"], back["moves"]), ("0", "2", "1"))
@@ -72,13 +72,13 @@ class Screen(unittest.TestCase):
 
     def test_a_card_on_any_screen(self):
         text = "text=" + self.file("news.txt", NEWS)
-        look, = self.play("out", "wait", text, "wait", "look")
+        look, = self.play("out", "wait", text, "shown", "look")
         self.assertEqual((look["card"], look["button"]), (NAVY, GAME))
 
     def test_other_shapes_of_screen(self):
         text = "text=" + self.file("room.txt", ROOM)
         for size in ((1024, 768), (2560, 1080), (800, 600)):
-            look, = self.play(text, "wait", "look", size=size)
+            look, = self.play(text, "shown", "look", size=size)
             self.assertEqual((look["button"], look["friend"]), (BLUE, PAPER), size)
 
 

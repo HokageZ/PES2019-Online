@@ -177,6 +177,11 @@ int wmain(int count, wchar_t** words) {
         else if (word == L"covered") g_state->awake = 1;
         else if (word == L"free") g_state->awake = 3;
         else if (word == L"wait") run(40, 0, in_room);
+        else if (word == L"shown") {                  // the first picture can take long on a busy PC
+            ULONGLONG begin = GetTickCount64();
+            while (!there(g_drawn, 100) && !g_want_card && GetTickCount64() - begin < 20000) run(1, 0, in_room);
+            run(40, 0, in_room);                      // and it moves in
+        }
         else if (word == L"look") {
             printf("menu %d, presses %d, moves %d, friends %d row %d, button %06x, friend %06x, back %06x, card %06x, orders", g_state->chosen,
                    g_presses, g_moves, g_party.at_friends, g_party.chosen_friend, at(110, 230), at(1800, 300), at(960, 20), at(1500, 70));
